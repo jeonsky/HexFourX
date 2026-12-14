@@ -1,0 +1,8 @@
+Library/
+Temp/
+Logs/
+UserSettings/
+*.csproj
+*.sln*
+.DS_Store
+verify/

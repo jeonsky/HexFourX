@@ -1,0 +1,13 @@
+HexFourX 아트 에셋 (모두 CC0, 상업적 이용 가능, 출처 표기 의무 없음)
+
+- KayKit Medieval Hexagon Pack 1.0 — Kay Lousberg (www.kaylousberg.com)
+  https://kaylousberg.itch.io/kaykit-medieval-hexagon
+- KayKit Character Pack: Adventurers 1.0 — Kay Lousberg (www.kaylousberg.com)
+  https://kaylousberg.itch.io/kaykit-adventurers
+
+라이선스: Creative Commons Zero (CC0) http://creativecommons.org/publicdomain/zero/1.0/
+
+폰트 (SIL Open Font License 1.1, 상업적 이용 가능)
+- Jua — Woowahan Brothers (Google Fonts)  → 제목·버튼·숫자
+- Nanum Gothic Bold — Sandoll / NAVER (Google Fonts) → 본문
+라이선스 전문: Resources/HexArt/Fonts/*-OFL.txt
