@@ -17,6 +17,157 @@ namespace HexFourX.Core
         /// "을(를)", "이(가)", "은(는)", "와(과)" 를 앞 글자 받침에 맞춰 하나로 고른다.
         /// 괄호·공백은 건너뛰고 마지막 한글/숫자를 기준으로 한다 (예: "플레이어(인간)이(가)" → "플레이어(인간)이").
         /// </summary>
+        // ───────────────────────── 유적 ─────────────────────────
+
+        public enum RuinReward { Supplies = 0, Recruit = 1, AncientMap = 2 }
+
+        /// <summary>남아 있는 유적과 보상 종류. 맵이 점대칭이라 양쪽에 같은 보상이 짝으로 놓인다.</summary>
+        public readonly Dictionary<HexCoord, RuinReward> Ruins = new Dictionary<HexCoord, RuinReward>();
+
+        public const int RuinPairs = 2;
+
+        HexCoord Mirror(HexCoord c)
+        {
+            return new HexCoord(Map.StartA.Q + Map.StartB.Q - c.Q, Map.StartA.R + Map.StartB.R - c.R);
+        }
+
+        void PlaceRuins()
+        {
+            List<HexCoord> candidates = new List<HexCoord>();
+            IList<HexTile> tiles = Map.Tiles;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                HexCoord c = tiles[i].Coord;
+                HexCoord m = Mirror(c);
+                if (!Map.Contains(m) || m.Equals(c)) continue;
+                if (HexCoord.Distance(c, Map.StartA) < 3 || HexCoord.Distance(c, Map.StartB) < 3) continue;
+                if (UnitAt(c) != null) continue;
+                candidates.Add(c);
+            }
+
+            Random rng = new Random(Seed * 7919 + 17);
+            // 섞기
+            for (int i = candidates.Count - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                HexCoord t = candidates[i];
+                candidates[i] = candidates[j];
+                candidates[j] = t;
+            }
+
+            int pair = 0;
+            int firstReward = rng.Next(3);
+            foreach (HexCoord c in candidates)
+            {
+                if (pair >= RuinPairs) break;
+                HexCoord m = Mirror(c);
+                bool tooClose = false;
+                foreach (HexCoord r in Ruins.Keys)
+                {
+                    if (HexCoord.Distance(r, c) < 3 || HexCoord.Distance(r, m) < 3) tooClose = true;
+                }
+                if (tooClose || HexCoord.Distance(c, m) < 3) continue;
+
+                RuinReward reward = (RuinReward)((firstReward + pair) % 3);
+                Ruins[c] = reward;
+                Ruins[m] = reward;
+                pair++;
+            }
+        }
+
+        public static string RuinRewardName(RuinReward r)
+        {
+            switch (r)
+            {
+                case RuinReward.Recruit: return "잠든 용사";
+                case RuinReward.AncientMap: return "고대 지도";
+                default: return "고대 창고";
+            }
+        }
+
+        /// <summary>유닛이 유적 칸에 들어오면 호출: 보상을 주고 유적을 없앤다.</summary>
+        void ClaimRuin(HexUnit u, HexCoord pos)
+        {
+            RuinReward reward;
+            if (!Ruins.TryGetValue(pos, out reward)) return;
+            Ruins.Remove(pos);
+
+            PlayerState p = Players[u.Owner];
+            string detail;
+            switch (reward)
+            {
+                case RuinReward.Recruit:
+                {
+                    HexCoord spot = pos;
+                    bool found = false;
+                    if (CountUnits(u.Owner) < MaxUnits(u.Owner))
+                    {
+                        foreach (HexCoord n in pos.Neighbors())
+                        {
+                            if (!Map.Contains(n) || UnitAt(n) != null) continue;
+                            HexCity c = CityAt(n);
+                            if (c != null && c.Owner != u.Owner) continue;
+                            spot = n;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found)
+                    {
+                        HexUnit w = AddUnit(u.Owner, UnitType.Warrior, spot);
+                        w.MovesLeft = 0;
+                        detail = "전사 1명이 합류했습니다";
+                    }
+                    else
+                    {
+                        p.Food += 8;
+                        p.Production += 8;
+                        detail = "자리가 없어 식량 +8 · 생산 +8을 얻었습니다";
+                    }
+                    break;
+                }
+                case RuinReward.AncientMap:
+                    foreach (HexCoord c in pos.Range(3))
+                    {
+                        if (Map.Contains(c)) p.Explored.Add(c);
+                    }
+                    p.Production += 5;
+                    detail = "주변 지도가 밝혀지고 생산 +5를 얻었습니다";
+                    break;
+                default:
+                    p.Food += 10;
+                    p.Production += 10;
+                    detail = "식량 +10 · 생산 +10을 얻었습니다";
+                    break;
+            }
+
+            GameEvent e = AddEvent(GameEventKind.RuinExplored, u.Owner, pos, (int)reward, 0,
+                PlayerLabel(u.Owner) + "이(가) 유적에서 「" + RuinRewardName(reward) + "」 발견 · " + detail);
+            e.UnitId = u.Id;
+            RefreshVision();
+        }
+
+        /// <summary>전투 유닛 목록 / 수 (개척자 제외).</summary>
+        public List<HexUnit> MilitaryOf(int player)
+        {
+            List<HexUnit> list = new List<HexUnit>();
+            for (int i = 0; i < Units.Count; i++)
+            {
+                if (Units[i].Owner == player && GameData.IsMilitary(Units[i].Type)) list.Add(Units[i]);
+            }
+            return list;
+        }
+
+        public int CountMilitary(int player)
+        {
+            int n = 0;
+            for (int i = 0; i < Units.Count; i++)
+            {
+                if (Units[i].Owner == player && GameData.IsMilitary(Units[i].Type)) n++;
+            }
+            return n;
+        }
+
         public static string FixJosa(string text)
         {
             if (string.IsNullOrEmpty(text) || text.IndexOf('(') < 0) return text;
@@ -95,6 +246,7 @@ namespace HexFourX.Core
 
             s.SpawnStartingUnits(0, s.Map.StartA, s.Map.StartB);
             s.SpawnStartingUnits(1, s.Map.StartB, s.Map.StartA);
+            s.PlaceRuins();
 
             s.Turn = 1;
             s.phase = 0;

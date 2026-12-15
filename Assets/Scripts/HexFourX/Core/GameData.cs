@@ -3,7 +3,7 @@ using System;
 namespace HexFourX.Core
 {
     public enum Race { Human = 0, Elf = 1, Dwarf = 2 }
-    public enum UnitType { Settler = 0, Warrior = 1 }
+    public enum UnitType { Settler = 0, Warrior = 1, Knight = 2, Archer = 3, Guardian = 4 }
     public enum BuildingType { Farm = 0, Workshop = 1, Wall = 2 }
     public enum Season { Spring = 0, Summer = 1, Autumn = 2, Winter = 3 }
 
@@ -32,6 +32,7 @@ namespace HexFourX.Core
         public int Attack;
         public int Defense;
         public int Moves;
+        public int Range = 1;          // 공격 사거리 (궁수 2)
         public int FoodCost;
         public int ProductionCost;
         public string Description;
@@ -115,7 +116,56 @@ namespace HexFourX.Core
                 FoodCost = 6, ProductionCost = 4,
                 Description = "근접 전투 유닛. 빈 적 도시에 들어가면 점령"
             },
+            new UnitStats
+            {
+                Name = "기사", Short = "기", MaxHp = 10, Attack = 3, Defense = 1, Moves = 3,
+                FoodCost = 8, ProductionCost = 7,
+                Description = "인간 고유 · 이동력 3의 돌격대. 궁수에게 강하고 방패병에게 약함"
+            },
+            new UnitStats
+            {
+                Name = "궁수", Short = "궁", MaxHp = 8, Attack = 2, Defense = 1, Moves = 2, Range = 2,
+                FoodCost = 7, ProductionCost = 6,
+                Description = "엘프 고유 · 2칸 거리에서 공격(반격 없음). 방패병에게 강하고 기사에게 약함"
+            },
+            new UnitStats
+            {
+                Name = "방패병", Short = "방", MaxHp = 13, Attack = 2, Defense = 3, Moves = 2,
+                FoodCost = 8, ProductionCost = 7,
+                Description = "드워프 고유 · 높은 체력과 방어. 기사에게 강하고 궁수에게 약함"
+            },
         };
+
+        /// <summary>전투 유닛인지 (개척자 제외 전부).</summary>
+        public static bool IsMilitary(UnitType t) { return t != UnitType.Settler; }
+
+        /// <summary>종족 고유 유닛: 인간=기사, 엘프=궁수, 드워프=방패병.</summary>
+        public static UnitType UniqueUnit(Race r)
+        {
+            switch (r)
+            {
+                case Race.Elf: return UnitType.Archer;
+                case Race.Dwarf: return UnitType.Guardian;
+                default: return UnitType.Knight;
+            }
+        }
+
+        /// <summary>이 종족이 훈련할 수 있는 유닛인지 (고유 유닛은 자기 종족만).</summary>
+        public static bool CanRaceTrain(Race r, UnitType t)
+        {
+            if (t == UnitType.Settler || t == UnitType.Warrior) return true;
+            return UniqueUnit(r) == t;
+        }
+
+        /// <summary>상성 배율 (가위바위보): 기사 → 궁수 → 방패병 → 기사.</summary>
+        public const double CounterMult = 1.5;
+
+        public static bool Counters(UnitType a, UnitType b)
+        {
+            return (a == UnitType.Knight && b == UnitType.Archer)
+                || (a == UnitType.Archer && b == UnitType.Guardian)
+                || (a == UnitType.Guardian && b == UnitType.Knight);
+        }
 
         static readonly BuildingStats[] buildings =
         {

@@ -21,6 +21,13 @@ namespace HexFourX.Core
         /// </summary>
         public Dictionary<HexCoord, int> Reachable(HexUnit u)
         {
+            return Reachable(u, null);
+        }
+
+        /// <summary>parents를 넘기면 각 칸의 직전 칸을 채워 준다 (이동 경로 미리보기용).</summary>
+        public Dictionary<HexCoord, int> Reachable(HexUnit u, Dictionary<HexCoord, HexCoord> parents)
+        {
+            if (parents != null) parents.Clear();
             Dictionary<HexCoord, int> result = new Dictionary<HexCoord, int>();
             if (u.MovesLeft <= 0) return result;
 
@@ -60,11 +67,15 @@ namespace HexFourX.Core
                     if (occupant != null && occupant.Owner != u.Owner) continue;
 
                     HexCity city = CityAt(n);
-                    if (city != null && city.Owner != u.Owner && u.Type != UnitType.Warrior) continue;
+                    if (city != null && city.Owner != u.Owner && !GameData.IsMilitary(u.Type)) continue;
 
                     int nd = best + MoveCost(u.Owner, tile.Terrain);
                     int old;
-                    if (!dist.TryGetValue(n, out old) || nd < old) dist[n] = nd;
+                    if (!dist.TryGetValue(n, out old) || nd < old)
+                    {
+                        dist[n] = nd;
+                        if (parents != null) parents[n] = cur;
+                    }
                 }
             }
 
@@ -140,6 +151,7 @@ namespace HexFourX.Core
             AfterAction(u.Owner, dest);
 
             if (capturing) Capture(target, u);
+            else if (Ruins.ContainsKey(dest)) ClaimRuin(u, dest);
             return true;
         }
 
@@ -164,11 +176,14 @@ namespace HexFourX.Core
         public List<HexUnit> AttackTargets(HexUnit u)
         {
             List<HexUnit> list = new List<HexUnit>();
-            if (u.Type != UnitType.Warrior || u.MovesLeft <= 0) return list;
-            foreach (HexCoord n in u.Pos.Neighbors())
+            if (!GameData.IsMilitary(u.Type) || u.MovesLeft <= 0) return list;
+            int range = u.Stats.Range;
+            for (int i = 0; i < Units.Count; i++)
             {
-                HexUnit e = UnitAt(n);
-                if (e != null && e.Owner != u.Owner) list.Add(e);
+                HexUnit e = Units[i];
+                if (e.Owner == u.Owner) continue;
+                int d = HexCoord.Distance(u.Pos, e.Pos);
+                if (d >= 1 && d <= range) list.Add(e);
             }
             return list;
         }
@@ -178,10 +193,11 @@ namespace HexFourX.Core
             message = "";
             if (GameOver) { message = "게임이 끝났습니다"; return false; }
             if (attacker.Owner != CurrentPlayer) { message = "내 턴이 아닙니다"; return false; }
-            if (attacker.Type != UnitType.Warrior) { message = "전사만 공격할 수 있습니다"; return false; }
+            if (!GameData.IsMilitary(attacker.Type)) { message = "전투 유닛만 공격할 수 있습니다"; return false; }
             if (attacker.MovesLeft <= 0) { message = "이동력이 없어 공격할 수 없습니다"; return false; }
             if (defender.Owner == attacker.Owner) { message = "아군은 공격할 수 없습니다"; return false; }
-            if (HexCoord.Distance(attacker.Pos, defender.Pos) != 1) { message = "인접한 적만 공격할 수 있습니다"; return false; }
+            int atkDist = HexCoord.Distance(attacker.Pos, defender.Pos);
+            if (atkDist < 1 || atkDist > attacker.Stats.Range) { message = attacker.Stats.Range > 1 ? "사거리(" + attacker.Stats.Range + "칸) 밖입니다" : "인접한 적만 공격할 수 있습니다"; return false; }
 
             CombatPreview pv = Combat.Preview(this, attacker, attacker.Pos, defender);
             attacker.MovesLeft = 0;
@@ -190,13 +206,14 @@ namespace HexFourX.Core
 
             string who = PlayerLabel(attacker.Owner);
             string defName = defender.Stats.Name;
+            string atkName = attacker.Stats.Name;
 
             if (defender.Hp <= 0)
             {
                 Units.Remove(defender);
                 Players[attacker.Owner].Kills++;
                 GameEvent ek = AddEvent(GameEventKind.UnitKilled, attacker.Owner, defender.Pos, pv.DamageToDefender, 0,
-                    who + "의 전사가 " + PlayerLabel(defender.Owner) + "의 " + defName + "을(를) 처치했습니다");
+                    who + "의 " + atkName + "이(가) " + PlayerLabel(defender.Owner) + "의 " + defName + "을(를) 처치했습니다");
                 ek.UnitId = attacker.Id;
                 ek.TargetId = defender.Id;
             }
@@ -204,7 +221,7 @@ namespace HexFourX.Core
             {
                 attacker.Hp -= pv.DamageToAttacker;
                 GameEvent ea = AddEvent(GameEventKind.UnitAttacked, attacker.Owner, defender.Pos, pv.DamageToDefender, pv.DamageToAttacker,
-                    who + "의 전사가 " + defName + "을(를) 공격 (적 -" + pv.DamageToDefender + " / 아군 -" + pv.DamageToAttacker + ")");
+                    who + "의 " + atkName + "이(가) " + defName + "을(를) 공격 (적 -" + pv.DamageToDefender + " / 아군 -" + pv.DamageToAttacker + ")");
                 ea.UnitId = attacker.Id;
                 ea.TargetId = defender.Id;
 
@@ -213,7 +230,7 @@ namespace HexFourX.Core
                     Units.Remove(attacker);
                     Players[defender.Owner].Kills++;
                     GameEvent er = AddEvent(GameEventKind.UnitKilled, defender.Owner, attacker.Pos, pv.DamageToAttacker, 0,
-                        PlayerLabel(defender.Owner) + "의 " + defName + "이(가) 반격으로 전사를 처치했습니다");
+                        PlayerLabel(defender.Owner) + "의 " + defName + "이(가) 반격으로 " + atkName + "을(를) 처치했습니다");
                     er.UnitId = defender.Id;
                     er.TargetId = attacker.Id;
                 }
@@ -296,6 +313,7 @@ namespace HexFourX.Core
 
             UnitStats st = GameData.Unit(type);
             PlayerState p = Players[city.Owner];
+            if (!GameData.CanRaceTrain(p.Race, type)) { reason = "다른 종족의 고유 유닛"; return false; }
             if (p.Food < st.FoodCost) { reason = "식량 부족 (" + st.FoodCost + " 필요)"; return false; }
             if (p.Production < st.ProductionCost) { reason = "생산 부족 (" + st.ProductionCost + " 필요)"; return false; }
             if (CountUnits(city.Owner) >= MaxUnits(city.Owner)) { reason = "병력 한도 (" + MaxUnits(city.Owner) + ")"; return false; }

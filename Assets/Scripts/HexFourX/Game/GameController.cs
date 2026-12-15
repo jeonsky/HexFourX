@@ -30,6 +30,8 @@ namespace HexFourX.Game
         HexMapView view;
         PieceViews pieces;
         PortraitStudio portraits;
+        SeasonVisuals seasonFx;
+        Light sunLight;
 
         // 게임
         Mode mode = Mode.Menu;
@@ -39,6 +41,13 @@ namespace HexFourX.Game
         Race aiRace = Race.Elf;
         int seed = FirstSeed;
         bool easyMode = true; // 시연 기본값: 쉬움
+        bool tutorialEnabled = true;
+        int tutorialStep = -1;       // -1 = 꺼짐
+        int tutorialExploredBase;
+        int aiEventStart;
+        readonly List<string> aiSummary = new List<string>();
+        float aiSummaryTimer;
+        readonly Dictionary<HexCoord, HexCoord> reachParents = new Dictionary<HexCoord, HexCoord>();
         int eventCursor;
         bool aiPending;
         float aiTimer;
@@ -66,6 +75,14 @@ namespace HexFourX.Game
             SetupScene();
             Sfx.Init(gameObject);
             BuildMenuBackdrop();
+
+            // 계절 풍경 (맵 크기를 알아야 눈·낙엽 범위를 정할 수 있어서 맵을 만든 뒤에)
+            Vector3 bmin, bmax;
+            view.GetBounds(out bmin, out bmax);
+            GameObject fxObject = new GameObject("SeasonVisuals");
+            fxObject.transform.SetParent(transform, false);
+            seasonFx = fxObject.AddComponent<SeasonVisuals>();
+            seasonFx.Init(view, sunLight, cam, (bmin + bmax) * 0.5f, bmax - bmin);
         }
 
         void SetupScene()
@@ -100,6 +117,7 @@ namespace HexFourX.Game
             }
             Light light = lightObject.GetComponent<Light>();
             if (light == null) light = lightObject.AddComponent<Light>();
+            sunLight = light;
             light.type = LightType.Directional;
             light.intensity = 1.1f;
             lightObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
@@ -166,6 +184,7 @@ namespace HexFourX.Game
 
             view.Build(state.Map);
             pieces.Clear();
+            if (seasonFx != null) seasonFx.SetSeason(Season.Spring, true);
 
             Vector3 min, max;
             view.GetBounds(out min, out max);
@@ -173,6 +192,9 @@ namespace HexFourX.Game
 
             mode = Mode.Playing;
             clickBlock = 0.3f;
+            tutorialStep = tutorialEnabled ? 0 : -1;
+            aiSummary.Clear();
+            aiSummaryTimer = 0f;
             bannerTurn = -1;
             bannerTimer = 0f;
             AddLog("게임 시작 · 나: " + GameData.RaceOf(humanRace).Name + " / 상대 AI: " + GameData.RaceOf(aiRace).Name);
@@ -213,6 +235,7 @@ namespace HexFourX.Game
             Vector3 min, max;
             view.GetBounds(out min, out max);
             camController.Setup((min + max) * 0.5f, min, max);
+            if (seasonFx != null) seasonFx.SetSeason(Season.Spring, true);
         }
 
         // ───────────────────────── 매 프레임 ─────────────────────────
@@ -224,10 +247,19 @@ namespace HexFourX.Game
             if (toastTimer > 0f) toastTimer -= dt;
             if (clickBlock > 0f) clickBlock -= dt;
             if (bannerTimer > 0f) bannerTimer -= dt;
+            if (aiSummaryTimer > 0f) aiSummaryTimer -= dt;
             for (int i = popups.Count - 1; i >= 0; i--)
             {
                 popups[i].Age += dt;
                 if (popups[i].Age > 1.8f) popups.RemoveAt(i);
+            }
+
+            // 계절 풍경 미리보기 (1~4) — 시연용. 실제 규칙은 바뀌지 않고, 다음 행동 때 원래 계절로 돌아온다.
+            int preview = GameInput.SeasonPreviewKey;
+            if (preview >= 0 && seasonFx != null)
+            {
+                seasonFx.SetSeason((Season)preview, false);
+                ShowToast("풍경 미리보기: " + GameData.SeasonOf((Season)preview).Name + " (규칙은 그대로)");
             }
 
             if (mode != Mode.Playing || state == null) return;
@@ -490,6 +522,7 @@ namespace HexFourX.Game
             if (state.GameOver || !state.IsViewerTurn || aiPending) return;
 
             Deselect();
+            aiEventStart = state.Events.Count;
             state.EndTurn();
             Refresh();
             StartAiIfNeeded();
@@ -518,6 +551,68 @@ namespace HexFourX.Game
 
             // 내 턴이 시작되면 움직일 수 있는 유닛을 하나 골라 준다.
             if (!state.GameOver && state.IsViewerTurn && selectedUnit == null && selectedCity == null) SelectNextUnit();
+            BuildAiSummary(); // 위협이 있으면 카메라를 그쪽으로
+        }
+
+        /// <summary>상대 턴에 일어난 일 중 내가 알 수 있는 것을 요약한다.</summary>
+        void BuildAiSummary()
+        {
+            aiSummary.Clear();
+            if (state.GameOver) return;
+
+            int me = GameState.ViewerPlayer;
+            PlayerState viewer = state.Players[me];
+            int attacked = 0, damage = 0, lost = 0, kills = 0, founded = 0, captured = 0;
+            HexCoord focus = new HexCoord(0, 0);
+            bool hasFocus = false;
+
+            for (int i = aiEventStart; i < state.Events.Count; i++)
+            {
+                GameEvent e = state.Events[i];
+                if (e.Player == me && e.Kind != GameEventKind.UnitKilled) continue;
+                switch (e.Kind)
+                {
+                    case GameEventKind.UnitAttacked:
+                        if (e.Player != me) { attacked++; damage += e.Value; focus = e.Pos; hasFocus = true; }
+                        break;
+                    case GameEventKind.UnitKilled:
+                        if (e.Player != me) { lost++; focus = e.Pos; hasFocus = true; }
+                        else kills++; // 반격으로 처치
+                        break;
+                    case GameEventKind.CityFounded:
+                        if (viewer.Visible.Contains(e.Pos)) founded++;
+                        break;
+                    case GameEventKind.CityCaptured:
+                        captured++; focus = e.Pos; hasFocus = true;
+                        break;
+                }
+            }
+
+            if (captured > 0) aiSummary.Add("<color=#ff7a6a>내 도시 " + captured + "곳을 빼앗겼어요!</color>");
+            if (attacked + lost > 0) aiSummary.Add("적이 내 유닛을 " + (attacked + lost) + "번 공격했어요" + (lost > 0 ? " · <color=#ff7a6a>" + lost + "명 전사</color>" : "") + (damage > 0 ? " (피해 " + damage + ")" : ""));
+            if (kills > 0) aiSummary.Add("<color=#9be58f>반격으로 적 " + kills + "명을 물리쳤어요</color>");
+            if (founded > 0) aiSummary.Add("적이 새 도시를 세웠어요");
+
+            // 위협: 내 도시 근처(2칸)에 보이는 적 병력
+            foreach (HexCity c in state.CitiesOf(me))
+            {
+                int near = 0;
+                foreach (HexUnit u in state.MilitaryOf(state.OtherPlayer(me)))
+                {
+                    if (viewer.Visible.Contains(u.Pos) && HexCoord.Distance(u.Pos, c.Pos) <= 2) near++;
+                }
+                if (near > 0)
+                {
+                    aiSummary.Add("<color=#ffb36a>" + c.Name + " 근처에 적 병력 " + near + "명!</color>");
+                    if (!hasFocus) { focus = c.Pos; hasFocus = true; }
+                }
+            }
+
+            if (aiSummary.Count > 0)
+            {
+                aiSummaryTimer = 6f;
+                if (hasFocus) camController.FocusOn(HexMapView.ToWorld(focus));
+            }
         }
 
         // ───────────────────────── 화면 갱신 ─────────────────────────
@@ -530,6 +625,8 @@ namespace HexFourX.Game
             if (selectedUnit != null && !state.Units.Contains(selectedUnit)) selectedUnit = null;
             if (selectedCity != null && selectedCity.Owner != GameState.ViewerPlayer) selectedCity = null;
 
+            view.SetRuins(state.Ruins.Keys);
+            if (seasonFx != null) seasonFx.SetSeason(state.CurrentSeason, false);
             UpdateOccupied();
             pieces.Sync(state);
             ProcessEvents();
@@ -565,7 +662,7 @@ namespace HexFourX.Game
 
             if (canAct && selectedUnit != null && state.Units.Contains(selectedUnit))
             {
-                reach = state.Reachable(selectedUnit);
+                reach = state.Reachable(selectedUnit, reachParents);
                 foreach (KeyValuePair<HexCoord, int> kv in reach)
                 {
                     HexCity city = state.CityAt(kv.Key);
@@ -627,6 +724,12 @@ namespace HexFourX.Game
                     case GameEventKind.UnitTrained: if (e.Player == GameState.ViewerPlayer) Sfx.Play(Sfx.Kind.Train); break;
                     case GameEventKind.BuildingBuilt: if (e.Player == GameState.ViewerPlayer) Sfx.Play(Sfx.Kind.Build); break;
                     case GameEventKind.GameEnded: Sfx.Play(state.Winner == GameState.ViewerPlayer ? Sfx.Kind.Victory : Sfx.Kind.Defeat); break;
+                    case GameEventKind.RuinExplored:
+                        Sfx.Play(Sfx.Kind.Found);
+                        if (e.UnitId >= 0) pieces.PlayCheer(e.UnitId);
+                        AddPopup(world, GameState.RuinRewardName((GameState.RuinReward)e.Value) + "!", new Color(1f, 0.85f, 0.35f));
+                        if (e.Player == GameState.ViewerPlayer) ShowBanner("유적 발견!", e.Text.Substring(e.Text.IndexOf('「')), UiTheme.Gold);
+                        break;
                 }
                 if (e.Kind == GameEventKind.CityCaptured)
                 {

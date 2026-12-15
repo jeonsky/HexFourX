@@ -40,6 +40,33 @@ namespace HexFourX.Game
             public Renderer[] DecorR;
             public Vector3 DecorPos;
             public GameObject Cloud;
+            public Renderer[] TreeR;
+            public Renderer[] RockR;
+        }
+
+        // 계절 풍경 (SeasonVisuals가 바꾼다)
+        SeasonLook seasonLook = SeasonLook.Of(Season.Spring);
+
+        public void SetSeasonLook(SeasonLook look)
+        {
+            seasonLook = look;
+            if (ArtLibrary.Available) Refresh();
+        }
+
+        /// <summary>장식 렌더러를 나무 / 바위·산으로 나눈다 (가을 단풍은 나무에만).</summary>
+        static void ClassifyDecor(TileView v)
+        {
+            List<Renderer> trees = new List<Renderer>();
+            List<Renderer> rocks = new List<Renderer>();
+            for (int k = 0; k < v.DecorRoot.transform.childCount; k++)
+            {
+                Transform child = v.DecorRoot.transform.GetChild(k);
+                bool tree = child.name.ToLowerInvariant().Contains("tree");
+                Renderer[] rs = child.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < rs.Length; i++) (tree ? trees : rocks).Add(rs[i]);
+            }
+            v.TreeR = trees.ToArray();
+            v.RockR = rocks.ToArray();
         }
 
         static readonly Color ExploredTint = new Color(0.50f, 0.55f, 0.66f);
@@ -54,6 +81,8 @@ namespace HexFourX.Game
         GameObject selectRing;
         readonly HashSet<HexCoord> occupied = new HashSet<HexCoord>();
         readonly Dictionary<HexCoord, Color> highlights = new Dictionary<HexCoord, Color>();
+        readonly Dictionary<HexCoord, GameObject> ruinViews = new Dictionary<HexCoord, GameObject>();
+        readonly List<HexCoord> ruinRemove = new List<HexCoord>();
 
         // 칸 전체를 물들이는 강조색 (1보다 큰 값으로 밝게 빛나게)
         static readonly Color RangeGlow = new Color(0.70f, 1.20f, 1.55f);
@@ -94,6 +123,7 @@ namespace HexFourX.Game
             EnsureAssets();
             occupied.Clear();
             highlights.Clear();
+            ruinViews.Clear();
 
             map = newMap;
             tilesRoot = new GameObject("Tiles");
@@ -124,6 +154,55 @@ namespace HexFourX.Game
                 ApplyFog(v);
                 if (occ) SetDecorActive(v, false);
             }
+        }
+
+        /// <summary>
+        /// 남아 있는 유적 표시 (아트 모드: 무너진 건물 모델). 유적 칸은 원래 장식 대신 유적이 보이고,
+        /// 획득되면 사라진다. 안개 속에 있으면 장식과 함께 숨는다.
+        /// </summary>
+        public void SetRuins(ICollection<HexCoord> ruins)
+        {
+            if (!ArtLibrary.Available) return;
+
+            bool changed = false;
+            foreach (HexCoord c in ruins) if (!ruinViews.ContainsKey(c) && views.ContainsKey(c)) changed = true;
+            if (!changed && ruins.Count == ruinViews.Count) return;
+
+            ruinRemove.Clear();
+            foreach (KeyValuePair<HexCoord, GameObject> kv in ruinViews)
+            {
+                if (!ruins.Contains(kv.Key)) ruinRemove.Add(kv.Key);
+            }
+            for (int i = 0; i < ruinRemove.Count; i++)
+            {
+                HexCoord c = ruinRemove[i];
+                if (ruinViews[c] != null) Destroy(ruinViews[c]);
+                ruinViews.Remove(c);
+                TileView tv;
+                if (views.TryGetValue(c, out tv) && tv.Art)
+                {
+                    // 원래 장식 다시 보이기
+                    for (int k = 0; k < tv.DecorRoot.transform.childCount; k++) tv.DecorRoot.transform.GetChild(k).gameObject.SetActive(true);
+                    tv.DecorR = tv.DecorRoot.GetComponentsInChildren<Renderer>(true);
+                    ClassifyDecor(tv);
+                }
+            }
+
+            foreach (HexCoord c in ruins)
+            {
+                if (ruinViews.ContainsKey(c)) continue;
+                TileView tv;
+                if (!views.TryGetValue(c, out tv) || !tv.Art) continue;
+
+                // 기존 장식은 숨기고 유적을 올린다
+                for (int k = 0; k < tv.DecorRoot.transform.childCount; k++) tv.DecorRoot.transform.GetChild(k).gameObject.SetActive(false);
+                GameObject ruin = ArtLibrary.Spawn("buildings/building_destroyed", tv.DecorRoot.transform, Vector3.zero, 0.75f, (TileHash(c) % 6) * 60f, false);
+                if (ruin == null) continue;
+                ruinViews[c] = ruin;
+                tv.DecorR = tv.DecorRoot.GetComponentsInChildren<Renderer>(true);
+                ClassifyDecor(tv);
+            }
+            Refresh();
         }
 
         /// <summary>이동(파랑)·공격(빨강)·도시 후보(금색) 칸을 칸 전체 색으로 강조 (아트 모드).</summary>
@@ -375,6 +454,7 @@ namespace HexFourX.Game
             }
             v.DecorPos = Vector3.zero;
             v.DecorR = v.DecorRoot.GetComponentsInChildren<Renderer>(true);
+            ClassifyDecor(v);
 
             v.Cloud = ArtLibrary.Spawn((h % 3 == 0) ? "nature/cloud_big" : "nature/cloud_small", go.transform,
                 new Vector3(0f, 0.05f, 0f), (h % 3 == 0) ? 0.42f : 0.62f, (h % 360), false);
@@ -397,8 +477,11 @@ namespace HexFourX.Game
                 float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 4f);
                 tint = new Color(tint.r * Mathf.Lerp(1f, glow.r, pulse), tint.g * Mathf.Lerp(1f, glow.g, pulse), tint.b * Mathf.Lerp(1f, glow.b, pulse));
             }
-            ArtLibrary.Tint(v.GroundR, tint);
-            ArtLibrary.Tint(v.DecorR, tint);
+            float addScale = v.Tile.Fog == FogState.Visible ? 1f : 0.5f;
+            SeasonLook sl = seasonLook;
+            ArtLibrary.Tint(v.GroundR, tint * sl.GroundMul, sl.GroundAdd * addScale);
+            ArtLibrary.Tint(v.TreeR, tint * sl.TreeMul, sl.TreeAdd * addScale);
+            ArtLibrary.Tint(v.RockR, tint * sl.RockMul, sl.RockAdd * addScale);
 
             // 유닛·도시가 있으면 지형 장식을 작게 줄여 뒤쪽으로 (지형은 알아볼 수 있게 남긴다)
             if (occupiedTile)

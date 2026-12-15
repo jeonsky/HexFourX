@@ -17,6 +17,11 @@ namespace HexFourX.Core
 
             double attackForce = a.Attack * (attacker.Hp / (double)a.MaxHp) * AttackMultiplier(s, attacker.Owner, attackerTile);
             double defenseForce = d.Defense * (defender.Hp / (double)d.MaxHp) * DefenseMultiplier(s, defender.Owner, defender.Pos);
+
+            // 상성: 유리한 쪽 힘 ×1.5
+            if (GameData.Counters(attacker.Type, defender.Type)) attackForce *= GameData.CounterMult;
+            if (GameData.Counters(defender.Type, attacker.Type)) defenseForce *= GameData.CounterMult;
+            bool ranged = HexCoord.Distance(attackerTile, defender.Pos) > 1;
             double total = attackForce + defenseForce;
 
             CombatPreview r = new CombatPreview();
@@ -27,7 +32,7 @@ namespace HexFourX.Core
             r.DamageToDefender = damage;
             r.DefenderDies = damage >= defender.Hp;
 
-            if (!r.DefenderDies && d.Attack > 0)
+            if (!r.DefenderDies && d.Attack > 0 && !ranged) // 원거리 공격엔 반격 없음
             {
                 int retaliation = GameData.RoundInt(defenseForce / total * d.Defense * GameData.DamageFactor);
                 r.DamageToAttacker = retaliation;

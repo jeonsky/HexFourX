@@ -49,6 +49,7 @@ namespace HexFourX.Core
         BuildingBuilt,
         SeasonChanged,
         GameEnded,
+        RuinExplored,
     }
 
     public sealed class GameEvent

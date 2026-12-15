@@ -76,7 +76,7 @@ namespace HexFourX.Game
 
             UiLayout l = MakeLayout();
             Vector2 p = new Vector2(mouse.x / l.S, (Screen.height - mouse.y) / l.S);
-            return l.Top.Contains(p) || leftRect.Contains(p) || advisorRect.Contains(p) || l.EndTurn.Contains(p) || l.NextUnit.Contains(p) || l.ZoomIn.Contains(p) || l.ZoomOut.Contains(p);
+            return l.Top.Contains(p) || leftRect.Contains(p) || advisorRect.Contains(p) || tutorialRect.Contains(p) || summaryRect.Contains(p) || l.EndTurn.Contains(p) || l.NextUnit.Contains(p) || l.ZoomIn.Contains(p) || l.ZoomOut.Contains(p);
         }
 
         void ShowBanner(string title, string sub, Color color)
@@ -97,8 +97,15 @@ namespace HexFourX.Game
             SeasonStats ss = GameData.SeasonOf(state.CurrentSeason);
             bool seasonStart = (state.Turn - 1) % GameData.TurnsPerSeason == 0;
             Sfx.Play(seasonStart ? Sfx.Kind.Season : Sfx.Kind.Turn);
+            bool seasonEnd = state.Turn % GameData.TurnsPerSeason == 0 && state.Turn < GameData.TotalTurns;
             if (seasonStart)
                 ShowBanner(ss.Name + "이 왔습니다", "턴 " + state.Turn + "/" + GameData.TotalTurns + "  ·  " + ss.Description, SeasonColor(state.CurrentSeason));
+            else if (seasonEnd)
+            {
+                Season next = (Season)((int)state.CurrentSeason + 1);
+                SeasonStats ns = GameData.SeasonOf(next);
+                ShowBanner("다음 턴부터 " + ns.Name, "턴 " + state.Turn + "/" + GameData.TotalTurns + "  ·  " + ns.Description + " · 미리 대비하세요", SeasonColor(next));
+            }
             else
                 ShowBanner("내 차례", "턴 " + state.Turn + "/" + GameData.TotalTurns + "  ·  " + ss.Name, UiTheme.Gold);
         }
@@ -120,7 +127,10 @@ namespace HexFourX.Game
             DrawWorldLabels(l);
             DrawPopups(l);
             DrawTopBar(l);
-            DrawAdvisor(l);
+            if (tutorialStep >= 0) DrawTutorial(l);
+            else DrawAdvisor(l);
+            DrawAiSummary(l);
+            DrawPathPreview(l);
             DrawLeftPanel(l);
             DrawLog(l);
             DrawTileInfo(l);
@@ -244,7 +254,7 @@ namespace HexFourX.Game
         {
             Color prev = GUI.color;
             GUI.color = c;
-            if (pillBox == null || r.width < 20f || r.height < 20f) Ui.DrawTexture(r, UiTheme.Pill);
+            if (pillBox == null || r.width < 20f || r.height < 20f) Ui.DrawTexture(r, UiTheme.Circle != null ? UiTheme.Circle : UiTheme.Pill);
             else Ui.Box(r, GUIContent.none, pillBox);
             GUI.color = prev;
         }
@@ -343,8 +353,14 @@ namespace HexFourX.Game
             }
             x += GameData.TotalTurns * (segW + gap) + 9f + 14f;
 
-            // 계절 효과
-            Ui.Label(new Rect(x, r.y + 12f, 230f, 24f), "<color=#" + Hex(sc) + ">" + ss.Description + "</color>", labelStyle);
+            // 계절 효과 (+ 계절 마지막 턴이면 다음 계절 예고)
+            string seasonText = "<color=#" + Hex(sc) + ">" + ss.Description + "</color>";
+            if (state.Turn % GameData.TurnsPerSeason == 0 && state.Turn < GameData.TotalTurns)
+            {
+                Season next = (Season)((int)season + 1);
+                seasonText += "   <color=#" + Hex(SeasonColor(next)) + ">→ 다음 턴 " + GameData.SeasonOf(next).Name + "</color>";
+            }
+            Ui.Label(new Rect(x, r.y + 12f, 360f, 24f), seasonText, labelStyle);
 
             // 오른쪽 자원/상태 칩
             PlayerState me = state.Players[GameState.ViewerPlayer];
@@ -410,6 +426,21 @@ namespace HexFourX.Game
                 return;
             }
 
+            // 2.5) 이번 턴에 닿을 수 있는 유적
+            if (state.Ruins.Count > 0)
+            {
+                foreach (HexUnit mu in state.MilitaryOf(me))
+                {
+                    if (mu.MovesLeft <= 0) continue;
+                    foreach (HexCoord rc in state.Reachable(mu).Keys)
+                    {
+                        if (!state.Ruins.ContainsKey(rc) || !state.Players[me].Explored.Contains(rc)) continue;
+                        Advise("<color=#ffd54a>유적</color>이 닿는 거리에 있어요! " + GameState.FixJosa(mu.Stats.Name + "을(를)") + " 보내 보상을 받으세요", AdviceAction.SelectUnit, mu, null);
+                        return;
+                    }
+                }
+            }
+
             // 3) 적이 도시 가까이 왔는데 성벽이 없으면 방어
             PlayerState viewer = state.Players[me];
             for (int c = 0; c < cities.Count; c++)
@@ -418,7 +449,7 @@ namespace HexFourX.Game
                 for (int u = 0; u < state.Units.Count; u++)
                 {
                     HexUnit e = state.Units[u];
-                    if (e.Owner != me && e.Type == UnitType.Warrior && viewer.Visible.Contains(e.Pos) && HexCoord.Distance(e.Pos, cities[c].Pos) <= 2) threat = true;
+                    if (e.Owner != me && GameData.IsMilitary(e.Type) && viewer.Visible.Contains(e.Pos) && HexCoord.Distance(e.Pos, cities[c].Pos) <= 2) threat = true;
                 }
                 if (threat && state.CanBuild(cities[c], BuildingType.Wall, out reason))
                 {
@@ -454,7 +485,7 @@ namespace HexFourX.Game
             }
 
             // 6) 병력: 전사가 2명 미만이면
-            if (state.CountUnits(me, UnitType.Warrior) < 2)
+            if (state.CountMilitary(me) < 2)
             {
                 for (int c = 0; c < cities.Count; c++)
                 {
@@ -497,19 +528,19 @@ namespace HexFourX.Game
 
             GUIContent content = new GUIContent(adviceText);
             float textW = labelStyle.CalcSize(content).x;
-            Rect r = new Rect(10f, TopH + 18f, Mathf.Min(textW + 92f, l.W * 0.55f), 46f);
+            Rect r = new Rect(10f, TopH + 18f, Mathf.Min(textW + 92f, l.W * 0.55f), 58f);
             advisorRect = r;
 
             float p = Pulse(3f);
             PillRect(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(1f, 0.82f, 0.35f, 0.10f + 0.20f * p));
             Ui.Box(r, GUIContent.none, panelStyle);
 
-            Rect badge = new Rect(r.x + 10f, r.y + 9f, 28f, 28f);
+            Rect badge = new Rect(r.x + 12f, r.y + 15f, 28f, 28f);
             PillRect(badge, UiTheme.Gold);
             IconAt(new Rect(badge.x + 5f, badge.y + 5f, 18f, 18f), UiTheme.Score);
 
-            Ui.Label(new Rect(r.x + 46f, r.y + 2f, 60f, 18f), "<color=#" + Hex(UiTheme.Gold) + ">조언</color>", smallStyle);
-            Ui.Label(new Rect(r.x + 46f, r.y + 18f, r.width - 56f, 24f), content, labelStyle);
+            Ui.Label(new Rect(r.x + 50f, r.y + 8f, 80f, 20f), "<color=#" + Hex(UiTheme.Gold) + ">조언</color>", smallStyle);
+            Ui.Label(new Rect(r.x + 50f, r.y + 27f, r.width - 60f, 24f), content, labelStyle);
 
             if (adviceAction != AdviceAction.None && GUI.Button(new Rect(r.x * Ui.S, r.y * Ui.S, r.width * Ui.S, r.height * Ui.S), GUIContent.none, GUIStyle.none))
             {
@@ -529,6 +560,148 @@ namespace HexFourX.Game
             }
         }
 
+        // ───────────────────────── 상대 턴 요약 ─────────────────────────
+
+        Rect summaryRect;
+
+        void DrawAiSummary(UiLayout l)
+        {
+            summaryRect = new Rect(0f, 0f, 0f, 0f);
+            if (aiSummaryTimer <= 0f || aiSummary.Count == 0 || state.GameOver) return;
+
+            float alpha = Mathf.Clamp01(aiSummaryTimer / 0.5f);
+            float w = 440f;
+            float hgt = 48f + aiSummary.Count * 24f;
+            float top = TopH + 18f + (tutorialStep >= 0 ? tutorialRect.height + 10f : 0f);
+            Rect r = new Rect((l.W - w) * 0.5f, top, w, hgt);
+            summaryRect = r;
+
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            Ui.Box(r, GUIContent.none, panelStyle);
+            Ui.Label(new Rect(r.x + 14f, r.y + 10f, w - 28f, 24f), "상대 턴 요약", titleStyle);
+            for (int i = 0; i < aiSummary.Count; i++)
+            {
+                Ui.Label(new Rect(r.x + 14f, r.y + 38f + i * 24f, w - 28f, 24f), aiSummary[i], labelStyle);
+            }
+            if (GUI.Button(new Rect(r.x * Ui.S, r.y * Ui.S, r.width * Ui.S, r.height * Ui.S), GUIContent.none, GUIStyle.none)) aiSummaryTimer = 0f;
+            GUI.color = prev;
+        }
+
+        // ───────────────────────── 튜토리얼 ─────────────────────────
+
+        Rect tutorialRect;
+        static readonly string[] TutorialTexts =
+        {
+            "개척자가 선택돼 있어요. <color=#ffd54a>F</color>를 누르거나 <b>도시 건설</b> 버튼으로 수도를 세우세요",
+            "수도가 생겼어요! <b>수도를 클릭</b>해 도시 메뉴를 여세요",
+            "반짝이는 <b>전사 훈련</b> 버튼을 누르세요 · 새 유닛은 다음 턴부터 움직여요",
+            "처음부터 있던 <b>전사를 클릭</b>하고, <color=#7fd4ff>파랗게 빛나는 칸</color>으로 옮겨 구름을 걷어내세요",
+            "<color=#ffd54a>Space</color>(턴 종료)를 누르세요 · 상대 턴이 지나면 다음 턴이 와요",
+            "좋아요! 이제 왼쪽 위 <b>조언</b>을 따라가 보세요 · 5턴마다 계절이 바뀌니 상단 바를 확인하세요",
+        };
+
+        void UpdateTutorial()
+        {
+            if (tutorialStep < 0 || state == null || state.GameOver) return;
+            int me = GameState.ViewerPlayer;
+            bool next = false;
+            switch (tutorialStep)
+            {
+                case 0: next = state.CitiesOf(me).Count >= 1; break;
+                case 1: next = selectedCity != null; break;
+                case 2: next = state.CountMilitary(me) >= 2; break;
+                case 3:
+                    bool canMove = false;
+                    foreach (HexUnit mu in state.MilitaryOf(me)) if (mu.MovesLeft > 0) canMove = true;
+                    next = state.Players[me].Explored.Count > tutorialExploredBase || !canMove;
+                    break;
+                case 4: next = state.Turn >= 2 && state.IsViewerTurn && !aiPending; break;
+            }
+            if (next)
+            {
+                tutorialStep++;
+                if (tutorialStep == 3) tutorialExploredBase = state.Players[me].Explored.Count;
+                Sfx.Play(Sfx.Kind.Select);
+            }
+        }
+
+        void DrawTutorial(UiLayout l)
+        {
+            UpdateTutorial();
+            if (tutorialStep < 0 || tutorialStep >= TutorialTexts.Length) { tutorialStep = -1; tutorialRect = new Rect(0f, 0f, 0f, 0f); return; }
+
+            float w = 620f;
+            Rect r = new Rect((l.W - w) * 0.5f, TopH + 18f, w, 90f);
+            tutorialRect = r;
+
+            float p = Pulse(3f);
+            PillRect(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(0.45f, 0.75f, 1f, 0.12f + 0.2f * p));
+            Ui.Box(r, GUIContent.none, panelStyle);
+            Ui.Label(new Rect(r.x + 16f, r.y + 10f, 300f, 24f), "튜토리얼  " + (tutorialStep + 1) + " / " + TutorialTexts.Length, titleStyle);
+            smallStyle.wordWrap = true;
+            labelStyle.wordWrap = true;
+            Ui.Label(new Rect(r.x + 16f, r.y + 38f, w - 150f, 46f), TutorialTexts[tutorialStep], labelStyle);
+            labelStyle.wordWrap = false;
+            smallStyle.wordWrap = false;
+
+            bool last = tutorialStep == TutorialTexts.Length - 1;
+            if (Ui.Button(new Rect(r.xMax - 118f, r.y + 26f, 104f, 38f), last ? "시작하기" : "건너뛰기", last ? primaryStyle : buttonStyle))
+            {
+                tutorialStep = -1;
+                tutorialEnabled = false; // 다음 판부터는 끔
+            }
+        }
+
+        // ───────────────────────── 이동 경로 미리보기 ─────────────────────────
+
+        readonly List<Vector3> pathPoints = new List<Vector3>();
+
+        void DrawPathPreview(UiLayout l)
+        {
+            if (hoverTile == null || selectedUnit == null || reach == null || aiPending || state.GameOver) return;
+            if (!state.Units.Contains(selectedUnit) || !reach.ContainsKey(hoverTile.Coord)) return;
+
+            // 도착 칸에서 부모를 따라 거슬러 올라간다
+            pathPoints.Clear();
+            HexCoord cur = hoverTile.Coord;
+            int guard = 0;
+            while (guard++ < 32)
+            {
+                pathPoints.Add(HexMapView.ToWorld(cur) + new Vector3(0f, 0.12f, 0f));
+                if (cur == selectedUnit.Pos) break;
+                HexCoord parent;
+                if (!reachParents.TryGetValue(cur, out parent)) break;
+                cur = parent;
+            }
+            if (pathPoints.Count < 2) return;
+
+            // 점선
+            for (int i = pathPoints.Count - 1; i > 0; i--)
+            {
+                Vector3 a = pathPoints[i];
+                Vector3 b = pathPoints[i - 1];
+                for (int k = 1; k <= 5; k++)
+                {
+                    float x, y;
+                    if (!ToGui(l, Vector3.Lerp(a, b, k / 5f), out x, out y)) continue;
+                    float size = k == 5 ? 12f : 7f;
+                    PillRect(new Rect(x - size * 0.5f - 1f, y - size * 0.5f - 1f, size + 2f, size + 2f), new Color(0f, 0f, 0f, 0.5f));
+                    PillRect(new Rect(x - size * 0.5f, y - size * 0.5f, size, size), new Color(0.55f, 0.88f, 1f, 0.95f));
+                }
+            }
+
+            // 남는 이동력
+            float ex, ey;
+            if (ToGui(l, pathPoints[0] + new Vector3(0f, 0.5f, 0f), out ex, out ey))
+            {
+                int left = Mathf.Max(0, selectedUnit.MovesLeft - reach[hoverTile.Coord]);
+                Rect tag = new Rect(ex - 52f, ey - 30f, 104f, 24f);
+                PillRect(tag, new Color(0.08f, 0.16f, 0.26f, 0.92f));
+                Ui.Label(tag, "남는 이동력 " + left, centerStyle);
+            }
+        }
+
         // ───────────────────────── 왼쪽 패널 (선택 정보 / 명령) ─────────────────────────
 
         Rect leftRect;
@@ -542,7 +715,7 @@ namespace HexFourX.Game
         {
             bool unit = selectedUnit != null && state.Units.Contains(selectedUnit);
             float h;
-            if (unit) h = selectedUnit.Type == UnitType.Settler ? 200f : 150f;
+            if (unit) h = selectedUnit.Type == UnitType.Settler ? 200f : 196f;
             else if (selectedCity != null) h = 272f;
             else h = 64f;
 
@@ -624,6 +797,14 @@ namespace HexFourX.Game
                 y += 26f;
             }
 
+            if (GameData.IsMilitary(u.Type))
+            {
+                smallStyle.wordWrap = true;
+                string extra = st.Range > 1 ? "사거리 " + st.Range + "칸 · " : "";
+                Ui.Label(new Rect(x, y, w, 40f), extra + st.Description, smallStyle);
+                smallStyle.wordWrap = false;
+            }
+
             if (u.Type == UnitType.Settler)
             {
                 string reason;
@@ -663,6 +844,7 @@ namespace HexFourX.Game
             BuildButton(new Rect(x + bw + 8f, y, bw, bh), c, BuildingType.Workshop);
             y += bh + 7f;
             BuildButton(new Rect(x, y, bw, bh), c, BuildingType.Wall);
+            TrainButton(new Rect(x + bw + 8f, y, bw, bh), c, GameData.UniqueUnit(state.Players[c.Owner].Race));
 
         }
 
@@ -718,7 +900,7 @@ namespace HexFourX.Game
             UnitStats st = GameData.Unit(type);
             string reason;
             bool ok = state.CanTrain(c, type, out reason);
-            bool rec = adviceCity == c && adviceTrain == (int)type;
+            bool rec = (adviceCity == c && adviceTrain == (int)type) || (tutorialStep == 2 && type == UnitType.Warrior);
             if (ActionButton(r, st.Name + " 훈련", st.FoodCost, st.ProductionCost, ok, reason, rec)) DoTrain(c, type);
         }
 
@@ -796,6 +978,12 @@ namespace HexFourX.Game
             if (favored) Ui.Label(new Rect(cx + 100f, y, 120f, 22f), "<color=#" + Hex(UiTheme.Gold) + ">★ 선호 지형</color>", labelStyle);
             y += 26f;
 
+            if (state.Ruins.ContainsKey(hoverTile.Coord))
+            {
+                Ui.Label(new Rect(x, y, r.width - 28f, 22f), "<color=#" + Hex(UiTheme.Gold) + "><b>유적</b></color>  유닛이 들어가면 보상 (자원·용사·지도 중 하나)", labelStyle);
+                y += 24f;
+            }
+
             if (hoverTile.Fog == FogState.Visible)
             {
                 HexUnit u = state.UnitAt(hoverTile.Coord);
@@ -812,7 +1000,8 @@ namespace HexFourX.Game
                     && attackBuffer.Contains(u.Pos))
                 {
                     CombatPreview pv = Combat.Preview(state, selectedUnit, selectedUnit.Pos, u);
-                    string pred = "공격 예상:  적 <color=#ff8a7a><b>-" + pv.DamageToDefender + "</b></color>";
+                    string pred = (GameData.Counters(selectedUnit.Type, u.Type) ? "<color=#9be58f>상성 유리</color>  " : (GameData.Counters(u.Type, selectedUnit.Type) ? "<color=#ff8a7a>상성 불리</color>  " : ""))
+                                + "공격 예상:  적 <color=#ff8a7a><b>-" + pv.DamageToDefender + "</b></color>";
                     pred += pv.DefenderDies ? "  <color=#" + Hex(UiTheme.Gold) + "><b>처치!</b></color>"
                                             : "    아군 <color=#ffb36a><b>-" + pv.DamageToAttacker + "</b></color>" + (pv.AttackerDies ? "  <b>(전사)</b>" : "");
                     Ui.Label(new Rect(x, y, r.width - 28f, 22f), pred, labelStyle);
@@ -947,6 +1136,21 @@ namespace HexFourX.Game
                 Ui.Label(r, "<b>" + name + "</b>", centerStyle);
             }
 
+            PlayerState viewerRuins = state.Players[GameState.ViewerPlayer];
+            foreach (HexCoord rc in state.Ruins.Keys)
+            {
+                if (!viewerRuins.Explored.Contains(rc) || state.UnitAt(rc) != null) continue;
+                float rx, ry;
+                if (!ToGui(l, HexMapView.ToWorld(rc) + new Vector3(0f, 0.9f, 0f), out rx, out ry)) continue;
+                float bob = Mathf.Sin(Time.unscaledTime * 3f + rc.Q) * 3f;
+                Rect tagR = new Rect(rx - 30f, ry - 12f + bob, 60f, 22f);
+                PillRect(tagR, new Color(0.45f, 0.33f, 0.10f, 0.92f));
+                PillRect(new Rect(tagR.x, tagR.yMax - 3f, tagR.width, 3f), UiTheme.Gold);
+                centerStyle.normal.textColor = UiTheme.Gold;
+                Ui.Label(tagR, "<b>유적 ?</b>", centerStyle);
+                centerStyle.normal.textColor = UiTheme.Ink;
+            }
+
             for (int i = 0; i < state.Units.Count; i++)
             {
                 HexUnit u = state.Units[i];
@@ -1003,6 +1207,69 @@ namespace HexFourX.Game
             return (jong == 0 || jong == 8) ? "로" : "으로";
         }
 
+        /// <summary>"난이도 [ 쉬움 | 보통 ]" — 선택된 쪽만 금색으로 채우고 체크 표시.</summary>
+        void DrawDifficultyControl(Rect r)
+        {
+            Ui.Label(new Rect(r.x, r.y, 70f, r.height), "<color=#" + Hex(UiTheme.Muted) + ">난이도</color>", labelStyle);
+            Rect box = new Rect(r.x + 66f, r.y, r.width - 66f, r.height);
+            PillRect(box, new Color(0f, 0f, 0f, 0.35f));
+
+            float half = (box.width - 6f) * 0.5f;
+            Rect easy = new Rect(box.x + 3f, box.y + 3f, half, box.height - 6f);
+            Rect normal = new Rect(easy.xMax, box.y + 3f, half, box.height - 6f);
+            DifficultySegment(easy, "쉬움", easyMode);
+            DifficultySegment(normal, "보통", !easyMode);
+
+            if (GUI.Button(Scaled(easy), GUIContent.none, GUIStyle.none) && !easyMode) { easyMode = true; Sfx.Play(Sfx.Kind.Click); }
+            if (GUI.Button(Scaled(normal), GUIContent.none, GUIStyle.none) && easyMode) { easyMode = false; Sfx.Play(Sfx.Kind.Click); }
+        }
+
+        void DifficultySegment(Rect r, string text, bool selected)
+        {
+            if (selected) PillRect(r, UiTheme.Gold);
+            Color textColor = selected ? new Color(0.10f, 0.09f, 0.06f) : UiTheme.Muted;
+            if (selected)
+            {
+                // 체크 표시 (글자 대신 도형)
+                float cx = r.x + 18f;
+                float cy = r.center.y;
+                PillRect(new Rect(cx - 7f, cy - 7f, 14f, 14f), new Color(0.10f, 0.09f, 0.06f));
+                PillRect(new Rect(cx - 3f, cy - 3f, 6f, 6f), UiTheme.Gold);
+            }
+            centerStyle.font = displayFont;
+            centerStyle.fontSize = 16;
+            centerStyle.normal.textColor = textColor;
+            Ui.Label(r, text, centerStyle);
+            centerStyle.font = font;
+            centerStyle.fontSize = 14;
+            centerStyle.normal.textColor = UiTheme.Ink;
+        }
+
+        /// <summary>"튜토리얼 (●━)" — 켜지면 금색 트랙에 손잡이가 오른쪽.</summary>
+        void DrawTutorialSwitch(Rect r)
+        {
+            Ui.Label(new Rect(r.x, r.y, 90f, r.height), "<color=#" + Hex(UiTheme.Muted) + ">튜토리얼</color>", labelStyle);
+            Rect track = new Rect(r.x + 82f, r.y + 6f, 52f, 24f);
+            PillRect(track, tutorialEnabled ? UiTheme.Gold : new Color(1f, 1f, 1f, 0.18f));
+            float knobX = tutorialEnabled ? track.xMax - 22f : track.x + 2f;
+            Color prevK = GUI.color;
+            GUI.color = Color.white;
+            Ui.DrawTexture(new Rect(knobX, track.y + 2f, 20f, 20f), UiTheme.Circle);
+            GUI.color = prevK;
+            Ui.Label(new Rect(track.xMax + 10f, r.y, 40f, r.height), tutorialEnabled ? "<color=#" + Hex(UiTheme.Gold) + ">켬</color>" : "<color=#" + Hex(UiTheme.Muted) + ">끔</color>", labelStyle);
+
+            if (GUI.Button(Scaled(new Rect(r.x, r.y, r.width, r.height)), GUIContent.none, GUIStyle.none))
+            {
+                tutorialEnabled = !tutorialEnabled;
+                Sfx.Play(Sfx.Kind.Click);
+            }
+        }
+
+        static Rect Scaled(Rect r)
+        {
+            return new Rect(r.x * Ui.S, r.y * Ui.S, r.width * Ui.S, r.height * Ui.S);
+        }
+
         static Color RaceColor(Race r)
         {
             switch (r)
@@ -1017,7 +1284,7 @@ namespace HexFourX.Game
         {
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.45f));
 
-            Rect panel = new Rect((l.W - 800f) * 0.5f, (l.H - 650f) * 0.5f, 800f, 650f);
+            Rect panel = new Rect((l.W - 800f) * 0.5f, (l.H - 700f) * 0.5f, 800f, 700f);
             Ui.Box(panel, GUIContent.none, panelStyle);
 
             bigStyle.fontSize = 44;
@@ -1026,11 +1293,12 @@ namespace HexFourX.Game
             Fill(new Rect(panel.x + 200f, panel.y + 106f, panel.width - 400f, 1f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.5f));
             Ui.Label(new Rect(panel.x, panel.y + 116f, panel.width, 22f), "<color=#" + Hex(UiTheme.Muted) + ">종족을 고르면 바로 시작합니다  (상대 AI 종족은 자동 배정)</color>", centerStyle);
 
-            // 난이도
-            float dx = panel.x + (panel.width - 300f) * 0.5f;
+            // 난이도: 세그먼트 컨트롤 (선택된 칸만 금색으로 채움) / 튜토리얼: 켜짐·꺼짐 스위치
+            float rowW = 560f;
+            float dx = panel.x + (panel.width - rowW) * 0.5f;
             float dy = panel.y + 140f;
-            if (Ui.Button(new Rect(dx, dy, 145f, 34f), (easyMode ? "● " : "") + "쉬움", easyMode ? primaryStyle : buttonStyle)) easyMode = true;
-            if (Ui.Button(new Rect(dx + 155f, dy, 145f, 34f), (!easyMode ? "● " : "") + "보통", !easyMode ? primaryStyle : buttonStyle)) easyMode = false;
+            DrawDifficultyControl(new Rect(dx, dy, 330f, 36f));
+            DrawTutorialSwitch(new Rect(dx + 360f, dy, 200f, 36f));
 
             float cw = 236f;
             float gap = 20f;
@@ -1041,7 +1309,7 @@ namespace HexFourX.Game
             {
                 RaceStats rs = GameData.RaceOf(races[i]);
                 Color rc = RaceColor(races[i]);
-                Rect card = new Rect(cx + i * (cw + gap), cy, cw, 316f);
+                Rect card = new Rect(cx + i * (cw + gap), cy, cw, 344f);
                 Ui.Box(card, GUIContent.none, cardStyle);
                 PillRect(new Rect(card.x + 10f, card.y + 6f, card.width - 20f, 4f), rc);
 
@@ -1080,6 +1348,9 @@ namespace HexFourX.Game
                 Chip(card.x + 110f, by, icon, bonus);
                 by += 26f;
                 Ui.Label(new Rect(card.x + 14f, by, card.width - 28f, 22f), TerrainInfo.KoreanName(rs.Favored) + "에서 공격·방어 <color=#" + Hex(UiTheme.Gold) + "><b>+25%</b></color>", labelStyle);
+                by += 26f;
+                UnitStats uu = GameData.Unit(GameData.UniqueUnit(races[i]));
+                Ui.Label(new Rect(card.x + 14f, by, card.width - 28f, 22f), "고유 유닛  <color=#" + Hex(rc) + "><b>" + uu.Name + "</b></color>", labelStyle);
 
                 if (Ui.Button(new Rect(card.x + 14f, card.yMax - 56f, card.width - 28f, 42f), rs.Name + EuroRo(rs.Name) + " 시작", primaryStyle))
                 {
@@ -1089,12 +1360,12 @@ namespace HexFourX.Game
             }
 
             smallStyle.wordWrap = true;
-            float iy = panel.y + 520f;
+            float iy = panel.y + 548f;
             Ui.Label(new Rect(panel.x + 30f, iy, panel.width - 60f, 40f),
                 "<color=#" + Hex(UiTheme.Gold) + "><b>계절</b></color>   <color=#94eb8c>봄</color> 식량 +50%  ·  <color=#ffdb61>여름</color> 이동력 +1  ·  <color=#ff994d>가을</color> 식량·생산 +25%  ·  <color=#add6ff>겨울</color> 생산 -50%, 이동력 -1   (5턴마다 변경)",
                 smallStyle);
             Ui.Label(new Rect(panel.x + 30f, iy + 34f, panel.width - 60f, 40f),
-                "<color=#" + Hex(UiTheme.Gold) + "><b>조작</b></color>   좌클릭 선택·이동·공격  ·  Space 턴 종료  ·  N 다음 유닛  ·  F 도시 건설  ·  Esc 선택 해제  ·  WASD·방향키·두 손가락 스크롤 이동  ·  ⌘+스크롤 또는 Q/E 줌",
+                "<color=#" + Hex(UiTheme.Gold) + "><b>조작</b></color>   클릭 선택·이동·공격  ·  Space 턴 종료  ·  N 다음 유닛  ·  F 도시 건설  ·  스크롤·WASD 이동  ·  Q/E 줌",
                 smallStyle);
             Ui.Label(new Rect(panel.x + 30f, iy + 68f, panel.width - 60f, 40f),
                 "<color=#" + Hex(UiTheme.Gold) + "><b>승리</b></color>   적 수도 점령  또는  20턴 종료 시 4X 점수(탐험·확장·개발·정복) 우세",

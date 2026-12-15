@@ -26,6 +26,7 @@ namespace HexFourX.Game
         public static Texture2D City;
         public static Texture2D Score;
         public static Texture2D Pill;
+        public static Texture2D Circle;
 
         static readonly string[] AppleMask =
         {
@@ -116,6 +117,7 @@ namespace HexFourX.Game
             City = Icon(HouseMask, CityColor);
             Score = Icon(StarMask, ScoreColor);
             Pill = RoundedRect(Color.white, Color.white, 9f, 0f);
+            Circle = MakeCircle(64);
         }
 
         /// <summary>둥근 사각형 텍스처 (GUIStyle.border = 10으로 9-slice 해서 쓴다).</summary>
@@ -143,6 +145,27 @@ namespace HexFourX.Game
                     Color c = Color.Lerp(fill, border, edge);
                     c.a *= alpha;
                     t.SetPixel(x, y, c);
+                }
+            }
+            t.Apply();
+            return t;
+        }
+
+        /// <summary>안티에일리어싱된 원 (작은 점·체크·스위치 손잡이용).</summary>
+        static Texture2D MakeCircle(int size)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            float c = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - c;
+                    float dy = y + 0.5f - c;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) - (c - 1f);
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d)));
                 }
             }
             t.Apply();

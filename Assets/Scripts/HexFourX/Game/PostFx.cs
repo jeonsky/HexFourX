@@ -10,6 +10,9 @@ namespace HexFourX.Game
     /// </summary>
     public static class PostFx
     {
+        /// <summary>계절 연출에서 채도·색 필터를 바꾸려고 보관한다.</summary>
+        public static ColorAdjustments Color;
+
         public static void Setup(Camera cam, Transform parent)
         {
             UniversalAdditionalCameraData data = cam.GetUniversalAdditionalCameraData();
@@ -36,6 +39,8 @@ namespace HexFourX.Game
             color.postExposure.Override(0.1f);
             color.contrast.Override(12f);
             color.saturation.Override(10f);
+            color.colorFilter.Override(UnityEngine.Color.white);
+            Color = color;
 
             Bloom bloom = profile.Add<Bloom>(true);
             bloom.threshold.Override(0.95f);

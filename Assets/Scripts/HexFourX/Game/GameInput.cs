@@ -113,6 +113,21 @@ namespace HexFourX.Game
             }
         }
 
+        /// <summary>계절 풍경 미리보기 키: 1 봄 · 2 여름 · 3 가을 · 4 겨울 (없으면 -1).</summary>
+        public static int SeasonPreviewKey
+        {
+            get
+            {
+                Keyboard k = Keyboard.current;
+                if (k == null) return -1;
+                if (k.digit1Key.wasPressedThisFrame) return 0;
+                if (k.digit2Key.wasPressedThisFrame) return 1;
+                if (k.digit3Key.wasPressedThisFrame) return 2;
+                if (k.digit4Key.wasPressedThisFrame) return 3;
+                return -1;
+            }
+        }
+
         public static bool RestartPressed
         {
             get
@@ -227,6 +242,18 @@ namespace HexFourX.Game
                 if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) y += 1f;
                 if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) y -= 1f;
                 return new Vector2(x, y);
+            }
+        }
+
+        public static int SeasonPreviewKey
+        {
+            get
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1)) return 0;
+                if (Input.GetKeyDown(KeyCode.Alpha2)) return 1;
+                if (Input.GetKeyDown(KeyCode.Alpha3)) return 2;
+                if (Input.GetKeyDown(KeyCode.Alpha4)) return 3;
+                return -1;
             }
         }
 

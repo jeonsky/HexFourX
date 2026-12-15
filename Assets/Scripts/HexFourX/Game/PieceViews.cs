@@ -320,7 +320,7 @@ namespace HexFourX.Game
             root.transform.SetParent(transform, false);
             root.transform.localScale = new Vector3(1.3f, 1.3f, 1.3f);
 
-            if (u.Type == UnitType.Warrior)
+            if (GameData.IsMilitary(u.Type))
             {
                 Prim(PrimitiveType.Capsule, root.transform, new Vector3(0f, 0.30f, 0f), new Vector3(0.26f, 0.30f, 0.26f),
                     mine ? mineWarrior : enemyWarrior);
@@ -351,15 +351,7 @@ namespace HexFourX.Game
             GameObject root = new GameObject("Unit " + u.Id + " " + u.Type);
             root.transform.SetParent(transform, false);
 
-            GameObject model;
-            if (u.Type == UnitType.Settler)
-            {
-                model = ArtLibrary.SpawnCharacter("Mage", "mage_texture", root.transform, 0.72f, "Mage_", new string[0], "Spellcast_Shoot");
-            }
-            else
-            {
-                model = ArtLibrary.SpawnRaceWarrior(s.Players[u.Owner].Race, root.transform, 0.80f);
-            }
+            GameObject model = ArtLibrary.SpawnUnitModel(s.Players[u.Owner].Race, u.Type, root.transform, 0.80f);
 
             if (model == null)
             {

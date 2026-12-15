@@ -82,7 +82,7 @@ namespace HexFourX.Core
 
                 foreach (HexUnit e in s.UnitsOf(enemy))
                 {
-                    if (e.Type == UnitType.Warrior && HexCoord.Distance(e.Pos, pos) <= 2) score -= 8.0;
+                    if (GameData.IsMilitary(e.Type) && HexCoord.Distance(e.Pos, pos) <= 2) score -= 8.0;
                 }
                 foreach (HexCity c in s.CitiesOf(enemy))
                 {
@@ -115,7 +115,7 @@ namespace HexFourX.Core
         void RunWarriors(GameState s, int me)
         {
             int enemy = s.OtherPlayer(me);
-            List<HexUnit> warriors = s.UnitsOf(me, UnitType.Warrior);
+            List<HexUnit> warriors = s.MilitaryOf(me);
             warriors.Sort((a, b) => b.Hp.CompareTo(a.Hp));
 
             foreach (HexUnit w in warriors)
@@ -124,8 +124,29 @@ namespace HexFourX.Core
                 if (!s.Units.Contains(w) || w.MovesLeft <= 0) continue;
 
                 if (TryAttackOrCapture(s, w, me)) continue;
+                if (TryClaimRuin(s, w)) continue;
                 Reposition(s, w, me, enemy);
             }
+        }
+
+        /// <summary>이번 턴에 닿는 유적이 있으면 가서 보상을 받는다.</summary>
+        bool TryClaimRuin(GameState s, HexUnit w)
+        {
+            if (s.Ruins.Count == 0 || w.MovesLeft <= 0) return false;
+            Dictionary<HexCoord, int> reach = s.Reachable(w);
+            HexCoord best = w.Pos;
+            int bestCost = int.MaxValue;
+            foreach (KeyValuePair<HexCoord, int> kv in reach)
+            {
+                if (s.Ruins.ContainsKey(kv.Key) && kv.Value < bestCost)
+                {
+                    best = kv.Key;
+                    bestCost = kv.Value;
+                }
+            }
+            if (bestCost == int.MaxValue) return false;
+            string msg;
+            return s.TryMove(w, best, out msg);
         }
 
         static double Worth(HexUnit u)
@@ -166,10 +187,14 @@ namespace HexFourX.Core
 
                 if (w.MovesLeft - cost <= 0) continue; // 이동 후 공격할 이동력이 없음
 
-                foreach (HexCoord n in stand.Neighbors())
+                int range = w.Stats.Range;
+                for (int ui = 0; ui < s.Units.Count; ui++)
                 {
-                    HexUnit e = s.UnitAt(n);
-                    if (e == null || e.Owner == me) continue;
+                    HexUnit e = s.Units[ui];
+                    if (e.Owner == me) continue;
+                    int dist = HexCoord.Distance(stand, e.Pos);
+                    if (dist < 1 || dist > range) continue;
+                    HexCoord n = e.Pos;
 
                     CombatPreview pv = Combat.Preview(s, w, stand, e);
                     double score = pv.DamageToDefender / (double)e.Stats.MaxHp * Worth(e)
@@ -276,14 +301,14 @@ namespace HexFourX.Core
         bool ShouldAdvance(GameState s, int me, int enemy)
         {
             int field = 0;
-            foreach (HexUnit u in s.UnitsOf(me, UnitType.Warrior))
+            foreach (HexUnit u in s.MilitaryOf(me))
             {
                 HexCity c = s.CityAt(u.Pos);
                 bool garrison = c != null && c.Owner == me && c.IsCapital;
                 if (!garrison) field++;
             }
 
-            if (s.CountUnits(enemy, UnitType.Warrior) == 0 && field >= 1 && s.Turn >= 4) return true;
+            if (s.CountMilitary(enemy) == 0 && field >= 1 && s.Turn >= 4) return true;
             if (field >= 3 && s.Turn >= 5) return true;
             if (field >= 2 && s.Turn >= 8) return true;
             if (field >= 1 && s.Turn >= 12) return true;
@@ -339,7 +364,7 @@ namespace HexFourX.Core
 
                 // 1) 수비대
                 HexUnit onCity = s.UnitAt(c.Pos);
-                bool hasGarrison = onCity != null && onCity.Owner == me && onCity.Type == UnitType.Warrior;
+                bool hasGarrison = onCity != null && onCity.Owner == me && GameData.IsMilitary(onCity.Type);
                 if (!hasGarrison && s.CanTrain(c, UnitType.Warrior, out msg))
                 {
                     s.TryTrain(c, UnitType.Warrior, out msg);
@@ -362,9 +387,11 @@ namespace HexFourX.Core
 
                 // 4) 추가 병력
                 int guard = 0;
-                while (guard++ < 3 && WantMoreWarriors(s, me, enemy) && s.CanTrain(c, UnitType.Warrior, out msg))
+                while (guard++ < 3 && WantMoreWarriors(s, me, enemy))
                 {
-                    s.TryTrain(c, UnitType.Warrior, out msg);
+                    UnitType pick = PickMilitary(s, c, me);
+                    if (!s.CanTrain(c, pick, out msg)) break;
+                    s.TryTrain(c, pick, out msg);
                 }
             }
         }
@@ -372,7 +399,7 @@ namespace HexFourX.Core
         BuildingType? PickBuilding(GameState s, HexCity c, int me, int enemy)
         {
             bool enemyNear = false;
-            foreach (HexUnit e in s.UnitsOf(enemy, UnitType.Warrior))
+            foreach (HexUnit e in s.MilitaryOf(enemy))
             {
                 if (HexCoord.Distance(e.Pos, c.Pos) <= 5) enemyNear = true;
             }
@@ -384,10 +411,19 @@ namespace HexFourX.Core
             return null;
         }
 
+        /// <summary>고유 유닛과 전사를 번갈아 (고유 유닛 수가 전사 수 이하이면 고유 유닛).</summary>
+        UnitType PickMilitary(GameState s, HexCity c, int me)
+        {
+            UnitType unique = GameData.UniqueUnit(s.Players[me].Race);
+            string msg;
+            if (s.CountUnits(me, unique) <= s.CountUnits(me, UnitType.Warrior) && s.CanTrain(c, unique, out msg)) return unique;
+            return UnitType.Warrior;
+        }
+
         bool WantMoreWarriors(GameState s, int me, int enemy)
         {
-            int mine = s.CountUnits(me, UnitType.Warrior);
-            int theirs = s.CountUnits(enemy, UnitType.Warrior);
+            int mine = s.CountMilitary(me);
+            int theirs = s.CountMilitary(enemy);
             int desired = Easy ? Math.Max(2, theirs) : Math.Max(3, theirs + 1);
             return mine < desired;
         }
