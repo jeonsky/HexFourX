@@ -43,6 +43,7 @@ namespace HexFourX.Game
         bool showSettings;
         bool showCredits;
         MenuStage stage;
+        TerritoryView territory;
         Music music;
         GameState state;
         AiPlayer ai;
@@ -175,6 +176,10 @@ namespace HexFourX.Game
             piecesObject.transform.SetParent(transform, false);
             pieces = piecesObject.AddComponent<PieceViews>();
 
+            GameObject territoryObject = new GameObject("Territory");
+            territoryObject.transform.SetParent(transform, false);
+            territory = territoryObject.AddComponent<TerritoryView>();
+
             GameObject studioObject = new GameObject("Portraits");
             studioObject.transform.SetParent(transform, false);
             portraits = studioObject.AddComponent<PortraitStudio>();
@@ -235,6 +240,11 @@ namespace HexFourX.Game
             reach = null;
 
             view.Build(state.Map);
+            if (territory != null)
+            {
+                territory.Init(view.SurfaceY);
+                territory.Clear();
+            }
             pieces.Clear();
             if (seasonFx != null) seasonFx.SetSeason(Season.Spring, true);
 
@@ -288,6 +298,7 @@ namespace HexFourX.Game
             for (int i = 0; i < tiles.Count; i++) tiles[i].Fog = FogState.Visible;
 
             view.Build(map);
+            if (territory != null) territory.Clear();
             Vector3 min, max;
             view.GetBounds(out min, out max);
             titleCenter = (min + max) * 0.5f;
@@ -744,6 +755,7 @@ namespace HexFourX.Game
             if (seasonFx != null) seasonFx.SetSeason(state.CurrentSeason, false);
             UpdateOccupied();
             pieces.Sync(state);
+            if (territory != null) territory.Sync(state);
             ProcessEvents();
             RefreshHighlights();
         }

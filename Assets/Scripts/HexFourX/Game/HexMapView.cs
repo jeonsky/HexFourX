@@ -11,6 +11,10 @@ namespace HexFourX.Game
     public sealed class HexMapView : MonoBehaviour
     {
         public const float HexSize = 1f;
+
+        /// <summary>땅 타일 윗면의 높이 (아트 타일은 처음 만들 때 실제로 잰다).</summary>
+        public float SurfaceY { get; private set; } = 0.02f;
+        bool surfaceMeasured;
         const float TopScale = 0.93f;
         const float TopY = 0.02f;
 
@@ -476,6 +480,12 @@ namespace HexFourX.Game
             v.Art = true;
             v.Ground = ArtLibrary.Spawn("tiles/hex_grass", go.transform, Vector3.zero, 1f, 0f, true);
             v.GroundR = v.Ground != null ? v.Ground.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
+            if (!surfaceMeasured && v.Ground != null)
+            {
+                // 땅 타일 윗면 높이 (영토 경계선·표시를 그 위에 얹는다)
+                SurfaceY = ArtLibrary.BoundsOf(v.Ground).max.y - go.transform.position.y;
+                surfaceMeasured = true;
+            }
 
             v.DecorRoot = new GameObject("Decor");
             v.DecorRoot.transform.SetParent(go.transform, false);

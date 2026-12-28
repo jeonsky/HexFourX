@@ -10,8 +10,8 @@ namespace HexFourX.Game
     /// </summary>
     public sealed class PieceViews : MonoBehaviour
     {
-        public static readonly Color MineColor = new Color(0.25f, 0.55f, 1.00f);
-        public static readonly Color EnemyColor = new Color(0.95f, 0.28f, 0.25f);
+        public static readonly Color MineColor = TerritoryView.MineColor;   // 팀 컬러는 한 곳(TerritoryView)에서 관리
+        public static readonly Color EnemyColor = TerritoryView.EnemyColor;
 
         const float GlideSpeed = 6f;
         static readonly Vector3 GarrisonOffset = new Vector3(0.30f, 0f, -0.32f);
