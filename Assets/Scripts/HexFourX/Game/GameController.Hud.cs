@@ -1322,15 +1322,14 @@ namespace HexFourX.Game
                 Color rc = RaceColor(races[i]);
                 Rect card = new Rect(cx + i * (cw + gap), cy, cw, 344f);
                 Ui.Box(card, GUIContent.none, cardStyle);
-                PillRect(new Rect(card.x + 10f, card.y + 6f, card.width - 20f, 4f), rc);
 
                 // 종족 초상화 (3D 모델 실시간 렌더). 아트가 없으면 글자 엠블럼.
-                Rect portrait = new Rect(card.x + 10f, card.y + 16f, card.width - 20f, 128f);
+                // 위아래 테두리선은 같은 모양(2px 직선, 종족 색)으로 초상화에 딱 붙인다.
+                Rect portrait = new Rect(card.x + 10f, card.y + 10f, card.width - 20f, 134f);
                 Texture tex = portraits != null ? portraits.Get(races[i]) : null;
                 if (tex != null)
                 {
                     Ui.DrawTexture(portrait, tex, ScaleMode.ScaleAndCrop);
-                    Fill(new Rect(portrait.x, portrait.yMax - 2f, portrait.width, 2f), rc);
                 }
                 else
                 {
@@ -1345,6 +1344,8 @@ namespace HexFourX.Game
                     centerStyle.fontStyle = FontStyle.Normal;
                     centerStyle.normal.textColor = UiTheme.Ink;
                 }
+                Fill(new Rect(portrait.x, portrait.y, portrait.width, 2f), rc);
+                Fill(new Rect(portrait.x, portrait.yMax - 2f, portrait.width, 2f), rc);
 
                 titleStyle.normal.textColor = rc;
                 Ui.Label(new Rect(card.x + 14f, card.y + 152f, card.width - 28f, 24f), rs.Name, titleStyle);
@@ -1407,75 +1408,251 @@ namespace HexFourX.Game
             Ui.Label(r, text, st);
         }
 
+        static Texture2D crestTex;
+
+        /// <summary>헥스 문장: 금색 테두리 육각형 + 남색 속 + 안쪽 가는 금색 선 + 가운데 별 점.</summary>
+        static Texture2D Crest()
+        {
+            const int n = 192;
+            Texture2D t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            Color gold = new Color(0.93f, 0.78f, 0.42f, 1f);
+            Color goldDark = new Color(0.62f, 0.47f, 0.22f, 1f);
+            Color navy = new Color(0.10f, 0.13f, 0.22f, 0.96f);
+            float c = (n - 1) * 0.5f;
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    // 꼭짓점이 위로 향한 육각형의 "거리" (1 = 가장자리)
+                    float px = Mathf.Abs(x - c) / c, py = Mathf.Abs(y - c) / c;
+                    float d = Mathf.Max(px * 0.8660254f + py * 0.5f, py);
+                    float aa = 1.5f / c;
+                    Color col = new Color(0, 0, 0, 0);
+                    if (d < 1f)
+                    {
+                        if (d > 0.86f) col = Color.Lerp(goldDark, gold, (d - 0.86f) / 0.14f * 0.6f + 0.4f);
+                        else col = navy;
+                        if (Mathf.Abs(d - 0.74f) < 0.018f) col = gold;
+                        // 가운데 별(마름모 두 개 겹침)
+                        float sx = Mathf.Abs(x - c) / c, sy = Mathf.Abs(y - c) / c;
+                        if (sx * 0.9f + sy * 0.28f < 0.30f && sy * 0.9f + sx * 0.28f < 0.30f) col = gold;
+                        if (sx + sy < 0.36f && (sx < 0.07f || sy < 0.07f)) col = gold;
+                        col.a *= Mathf.Clamp01((1f - d) / aa);
+                    }
+                    t.SetPixel(x, y, col);
+                }
+            }
+            t.Apply();
+            return t;
+        }
+
+        static float Smooth01(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+
+        static readonly string[] MainMenuItems = { "새 게임", "게임 방법", "설정", "제작진", "종료" };
+
         void DrawTitle(UiLayout l)
         {
             if (shadeLeft == null) shadeLeft = Ramp(true);
             if (shadeBottom == null) shadeBottom = Ramp(false);
+            if (crestTex == null) crestTex = Crest();
 
-            // 왼쪽·아래를 어둡게 해서 글자가 맵 위에서도 읽히게
+            float t = titleTime;
+            bool modal = showHowTo || showSettings || showCredits;
             Color prev = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.82f);
-            Ui.DrawTexture(new Rect(0f, 0f, Mathf.Min(l.W * 0.62f, 820f), l.H), shadeLeft);
-            GUI.color = new Color(1f, 1f, 1f, 0.7f);
-            Ui.DrawTexture(new Rect(0f, l.H - 150f, l.W, 150f), shadeBottom);
+
+            // 왼쪽 메뉴 띠: 아래로 갈수록, 오른쪽으로 갈수록 투명해지는 어두운 배너
+            GUI.color = new Color(1f, 1f, 1f, 0.78f * Smooth01(t / 1.2f));
+            Ui.DrawTexture(new Rect(0f, 0f, 560f, l.H), shadeLeft);
+            GUI.color = new Color(1f, 1f, 1f, 0.45f);
+            Ui.DrawTexture(new Rect(0f, l.H - 110f, l.W, 110f), shadeBottom);
             GUI.color = prev;
 
-            float x0 = 84f;
-            float y = l.H * 0.5f - 200f;
+            float cx = 250f; // 메뉴 띠 가운데
+            // ── 로고 (문장 + 워드마크 + 장식선) ──
+            float la = Smooth01((t - 0.5f) / 1.1f);
+            float ly = l.H * 0.5f - 250f + (1f - la) * 14f;
+            GUI.color = new Color(1f, 1f, 1f, la);
+            Ui.DrawTexture(new Rect(cx - 38f, ly, 76f, 76f), crestTex);
+            GUI.color = new Color(1f, 1f, 1f, la);
+            ShadowLabel(new Rect(cx - 240f, ly + 78f, 480f, 96f), "HexFourX", UiTheme.Gold, 80);
+            float lineW = 110f * Smooth01((t - 1.0f) / 0.8f);
+            Color lc = new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.85f * la);
+            Fill(new Rect(cx - 18f - lineW, ly + 182f, lineW, 2f), lc);
+            Fill(new Rect(cx + 18f, ly + 182f, lineW, 2f), lc);
+            GUI.color = new Color(1f, 1f, 1f, la);
+            Ui.DrawTexture(new Rect(cx - 7f, ly + 176f, 14f, 14f), UiTheme.Circle);
+            GUI.color = prev;
 
-            LeftLabel(new Rect(x0, y, 600f, 24f), "FANTASY   TURN-BASED   HEX 4X", UiTheme.GoldDim, 15, displayFont);
-            y += 26f;
-            LeftLabel(new Rect(x0 - 4f, y, 700f, 104f), "HexFourX", UiTheme.Gold, 92, displayFont);
-            y += 108f;
-            Fill(new Rect(x0, y, 140f, 3f), UiTheme.Gold);
-            y += 20f;
-            LeftLabel(new Rect(x0, y, 700f, 34f), "세 종족, 네 계절, 20턴의 전략", UiTheme.Ink, 26, displayFont);
-            y += 38f;
-            Ui.Label(new Rect(x0, y, 700f, 24f), "<color=#" + Hex(UiTheme.Muted) + ">종족 × 지형 시너지와 계절 변화로 승부하는 캐주얼 4X  ·  한 판 15~30분</color>", labelStyle);
-            y += 52f;
-
-            if (!showHowTo)
+            // ── 메뉴 (동사만) ──
+            float my = ly + 226f;
+            Vector2 mouse = Event.current.mousePosition;
+            int hovered = -1;
+            for (int i = 0; i < MainMenuItems.Length; i++)
             {
-                if (Ui.Button(new Rect(x0, y, 300f, 56f), "게임 시작", primaryStyle))
+                float ia = Smooth01((t - 1.5f - i * 0.12f) / 0.45f);
+                if (ia <= 0f) continue;
+                Rect r = new Rect(cx - 150f, my + i * 54f, 300f, 46f);
+                bool hover = !modal && Scaled(r).Contains(mouse);
+                if (hover) hovered = i;
+                float slide = (1f - ia) * -24f;
+
+                if (hover)
+                {
+                    // 호버: 양옆 금색 선 + 은은한 띠
+                    Fill(new Rect(r.x + 20f, r.y + 4f, r.width - 40f, r.height - 8f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.10f));
+                    Fill(new Rect(r.x + 34f, r.center.y - 1f, 26f, 2f), UiTheme.Gold);
+                    Fill(new Rect(r.xMax - 60f, r.center.y - 1f, 26f, 2f), UiTheme.Gold);
+                }
+                GUI.color = new Color(1f, 1f, 1f, ia);
+                ShadowLabel(new Rect(r.x + slide, r.y, r.width, r.height), MainMenuItems[i], hover ? UiTheme.Gold : new Color(0.95f, 0.93f, 0.88f, 0.92f), i == 0 ? 30 : 26);
+                GUI.color = prev;
+
+                if (!modal && ia > 0.9f && GUI.Button(Scaled(r), GUIContent.none, GUIStyle.none))
                 {
                     Sfx.Play(Sfx.Kind.Click);
-                    GoToRaceSelect();
+                    OnMainMenu(i);
                     return;
                 }
-                if (Ui.Button(new Rect(x0, y + 68f, 300f, 46f), "게임 방법", buttonStyle))
-                {
-                    Sfx.Play(Sfx.Kind.Click);
-                    showHowTo = true;
-                }
-                Ui.Label(new Rect(x0, y + 126f, 300f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">Space  게임 시작</color>", smallStyle);
             }
-
-            // 아래 왼쪽: 크레딧
-            Ui.Label(new Rect(x0, l.H - 40f, 800f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">v1.2  ·  Unity 6  ·  Art KayKit (CC0)  ·  Font Jua, 나눔고딕 (OFL)</color>", smallStyle);
-            if (!PostFx.UrpActive)
-                Ui.Label(new Rect(x0, l.H - 62f, 800f, 20f), "<color=#ff8a7a>[!] URP 꺼짐: 후처리 미적용 (Project Settings > Graphics 확인)</color>", smallStyle);
-
-            // 아래 오른쪽: 지금 보이는 계절과 효과
-            float cw = 74f, gap = 8f;
-            float sx = l.W - 40f - (cw * 4f + gap * 3f);
-            float sy = l.H - 92f;
-            for (int i = 0; i < 4; i++)
+            if (hovered != titleHover)
             {
-                Season s = (Season)i;
-                bool on = i == titleSeason;
-                Color sc = SeasonColor(s);
-                Rect chip = new Rect(sx + i * (cw + gap), sy, cw, 30f);
-                PillRect(chip, on ? new Color(sc.r, sc.g, sc.b, 0.92f) : new Color(0.05f, 0.06f, 0.09f, 0.6f));
-                centerStyle.normal.textColor = on ? new Color(0.08f, 0.09f, 0.12f) : UiTheme.Muted;
-                Ui.Label(chip, GameData.SeasonOf(s).Name, centerStyle);
-                centerStyle.normal.textColor = UiTheme.Ink;
+                if (hovered >= 0) Sfx.Play(Sfx.Kind.Select, 0.35f);
+                titleHover = hovered;
             }
-            SeasonStats cur = GameData.SeasonOf((Season)titleSeason);
-            GUIStyle rs = new GUIStyle(labelStyle);
+
+            // ── 아래: 저작권 · 버전 ──
+            GUI.color = new Color(1f, 1f, 1f, Smooth01((t - 2.2f) / 0.6f));
+            Ui.Label(new Rect(40f, l.H - 40f, 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">© 2026 HexFourX</color>", smallStyle);
+            GUIStyle rs = new GUIStyle(smallStyle);
             rs.alignment = TextAnchor.MiddleRight;
-            Ui.Label(new Rect(l.W - 640f, sy + 38f, 600f, 22f), "<color=#" + Hex(SeasonColor((Season)titleSeason)) + "><b>" + cur.Name + "</b></color>  " + cur.Description, rs);
+            Ui.Label(new Rect(l.W - 440f, l.H - 40f, 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">v1.3</color>", rs);
+            if (!PostFx.UrpActive)
+                Ui.Label(new Rect(40f, l.H - 62f, 800f, 20f), "<color=#ff8a7a>[!] URP 꺼짐: 후처리 미적용 (Project Settings > Graphics 확인)</color>", smallStyle);
+            GUI.color = prev;
 
             if (showHowTo) DrawHowTo(l);
+            if (showSettings) DrawSettings(l);
+            if (showCredits) DrawCredits(l);
+
+            // 시작 페이드인 (검은 화면에서)
+            float black = 1f - Smooth01(t / 1.4f);
+            if (black > 0f) Fill(new Rect(0f, 0f, l.W, l.H), new Color(0f, 0f, 0f, black));
+        }
+
+        int titleHover = -1;
+
+        void OnMainMenu(int i)
+        {
+            switch (i)
+            {
+                case 0: GoToRaceSelect(); break;
+                case 1: showHowTo = true; break;
+                case 2: showSettings = true; break;
+                case 3: showCredits = true; break;
+                case 4:
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.isPlaying = false;
+#else
+                    Application.Quit();
+#endif
+                    break;
+            }
+        }
+
+        // ───────────────────────── 설정 · 제작진 ─────────────────────────
+
+        /// <summary>10칸 막대 (클릭한 칸까지 채워짐).</summary>
+        float DrawLevelBar(Rect r, float value)
+        {
+            const int steps = 10;
+            float w = (r.width - (steps - 1) * 4f) / steps;
+            int filled = Mathf.RoundToInt(value * steps);
+            float result = value;
+            for (int i = 0; i < steps; i++)
+            {
+                Rect b = new Rect(r.x + i * (w + 4f), r.y, w, r.height);
+                PillRect(b, i < filled ? UiTheme.Gold : new Color(1f, 1f, 1f, 0.14f));
+                if (GUI.Button(Scaled(b), GUIContent.none, GUIStyle.none))
+                {
+                    result = (i + 1 == filled && i == 0) ? 0f : (i + 1) / (float)steps;
+                    Sfx.Play(Sfx.Kind.Select, 0.6f);
+                }
+            }
+            return result;
+        }
+
+        void DrawSettings(UiLayout l)
+        {
+            Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
+            Rect panel = new Rect((l.W - 620f) * 0.5f, (l.H - 360f) * 0.5f, 620f, 360f);
+            Ui.Box(panel, GUIContent.none, panelStyle);
+            ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "설정", UiTheme.Gold, 34);
+
+            float x0 = panel.x + 50f, x1 = panel.x + 210f, y = panel.y + 96f;
+            Ui.Label(new Rect(x0, y, 150f, 30f), "배경음악", labelStyle);
+            GameSettings.BgmVolume = DrawLevelBar(new Rect(x1, y + 4f, 300f, 22f), GameSettings.BgmVolume);
+            Ui.Label(new Rect(x1 + 312f, y, 60f, 30f), "<color=#" + Hex(UiTheme.Muted) + ">" + Mathf.RoundToInt(GameSettings.BgmVolume * 100f) + "%</color>", labelStyle);
+            y += 58f;
+            Ui.Label(new Rect(x0, y, 150f, 30f), "효과음", labelStyle);
+            float before = GameSettings.SfxVolume;
+            GameSettings.SfxVolume = DrawLevelBar(new Rect(x1, y + 4f, 300f, 22f), GameSettings.SfxVolume);
+            if (!Mathf.Approximately(before, GameSettings.SfxVolume)) GameSettings.Save();
+            Ui.Label(new Rect(x1 + 312f, y, 60f, 30f), "<color=#" + Hex(UiTheme.Muted) + ">" + Mathf.RoundToInt(GameSettings.SfxVolume * 100f) + "%</color>", labelStyle);
+            y += 58f;
+            Ui.Label(new Rect(x0, y, 150f, 30f), "계절 효과", labelStyle);
+            Rect track = new Rect(x1, y + 3f, 52f, 24f);
+            PillRect(track, GameSettings.Particles ? UiTheme.Gold : new Color(1f, 1f, 1f, 0.18f));
+            Color pk = GUI.color;
+            GUI.color = Color.white;
+            Ui.DrawTexture(new Rect(GameSettings.Particles ? track.xMax - 22f : track.x + 2f, track.y + 2f, 20f, 20f), UiTheme.Circle);
+            GUI.color = pk;
+            Ui.Label(new Rect(track.xMax + 12f, y, 260f, 30f), "<color=#" + Hex(UiTheme.Muted) + ">꽃잎 · 낙엽 · 눈 입자</color>", labelStyle);
+            if (GUI.Button(Scaled(new Rect(x1, y, 60f, 30f)), GUIContent.none, GUIStyle.none))
+            {
+                GameSettings.Particles = !GameSettings.Particles;
+                GameSettings.Save();
+                if (seasonFx != null) seasonFx.Reapply();
+                Sfx.Play(Sfx.Kind.Click);
+            }
+
+            if (Ui.Button(new Rect(panel.center.x - 110f, panel.yMax - 62f, 220f, 44f), "닫기 (Esc)", buttonStyle))
+            {
+                GameSettings.Save();
+                showSettings = false;
+            }
+        }
+
+        void DrawCredits(UiLayout l)
+        {
+            Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
+            Rect panel = new Rect((l.W - 620f) * 0.5f, (l.H - 420f) * 0.5f, 620f, 420f);
+            Ui.Box(panel, GUIContent.none, panelStyle);
+            ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "제작진", UiTheme.Gold, 34);
+
+            string[,] rows =
+            {
+                { "기획 · PM", "하늘" },
+                { "개발 지원", "Claude (Anthropic)" },
+                { "3D 아트", "KayKit · Kay Lousberg (CC0)" },
+                { "음악", "The Ancient Legend · Vitalezzz (CC0)" },
+                { "폰트", "Jua, 나눔고딕 (SIL OFL)" },
+                { "엔진", "Unity 6 · URP" },
+            };
+            GUIStyle right = new GUIStyle(labelStyle);
+            right.alignment = TextAnchor.MiddleRight;
+            float y = panel.y + 90f;
+            for (int i = 0; i < rows.GetLength(0); i++)
+            {
+                Ui.Label(new Rect(panel.x + 40f, y, 220f, 30f), "<color=#" + Hex(UiTheme.Muted) + ">" + rows[i, 0] + "</color>", right);
+                Ui.Label(new Rect(panel.x + 290f, y, 320f, 30f), rows[i, 1], labelStyle);
+                y += 42f;
+            }
+            Fill(new Rect(panel.x + 275f, panel.y + 92f, 1f, 6 * 42f - 12f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.4f));
+
+            if (Ui.Button(new Rect(panel.center.x - 110f, panel.yMax - 62f, 220f, 44f), "닫기 (Esc)", buttonStyle))
+                showCredits = false;
         }
 
         void DrawHowTo(UiLayout l)

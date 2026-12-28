@@ -40,6 +40,10 @@ namespace HexFourX.Game
         float titleTime;
         int titleSeason;
         bool showHowTo;
+        bool showSettings;
+        bool showCredits;
+        MenuStage stage;
+        Music music;
         GameState state;
         AiPlayer ai;
         Race humanRace = Race.Human;
@@ -79,6 +83,12 @@ namespace HexFourX.Game
         {
             SetupScene();
             Sfx.Init(gameObject);
+            GameSettings.Load();
+            music = gameObject.AddComponent<Music>();
+            music.Init();
+            GameObject stageObject = new GameObject("MenuStageRoot");
+            stageObject.transform.SetParent(transform, false);
+            stage = stageObject.AddComponent<MenuStage>();
             BuildMenuBackdrop();
 
             // 계절 풍경 (맵 크기를 알아야 눈·낙엽 범위를 정할 수 있어서 맵을 만든 뒤에)
@@ -88,6 +98,18 @@ namespace HexFourX.Game
             fxObject.transform.SetParent(transform, false);
             seasonFx = fxObject.AddComponent<SeasonVisuals>();
             seasonFx.Init(view, sunLight, cam, (bmin + bmax) * 0.5f, bmax - bmin);
+            EnterStage();
+        }
+
+        /// <summary>메인 화면 무대로 전환: 카메라 연출을 무대가 맡고, 계절 입자도 무대 위로, 테마곡 재생.</summary>
+        void EnterStage()
+        {
+            if (stage == null) return;
+            stage.Show(true);
+            stage.Restart();
+            camController.enabled = !stage.Active;
+            if (seasonFx != null && stage.Active) seasonFx.SetParticleArea(stage.Origin + new Vector3(0f, 0f, 1.5f), new Vector3(12f, 0f, 10f));
+            if (music != null) music.PlayMenu();
         }
 
         void SetupScene()
@@ -218,7 +240,11 @@ namespace HexFourX.Game
 
             Vector3 min, max;
             view.GetBounds(out min, out max);
+            if (stage != null) stage.Show(false);
+            camController.enabled = true;
             camController.Setup((min + max) * 0.5f, min, max);
+            if (seasonFx != null) seasonFx.SetParticleArea((min + max) * 0.5f, max - min);
+            if (music != null) music.PlayInGame();
 
             mode = Mode.Playing;
             clickBlock = 0.3f;
@@ -266,42 +292,50 @@ namespace HexFourX.Game
             view.GetBounds(out min, out max);
             titleCenter = (min + max) * 0.5f;
             camController.Setup(titleCenter, min, max);
-            if (seasonFx != null) seasonFx.SetSeason(Season.Spring, true);
+            if (stage != null) stage.Build(map, view, min, max);
+            if (seasonFx != null)
+            {
+                seasonFx.SetSeason(Season.Spring, true);
+                EnterStage();
+            }
         }
 
         void GoToTitle()
         {
             mode = Mode.Title;
-            titleTime = 0f;
-            titleSeason = 0;
+            titleTime = Mathf.Max(titleTime, 3f); // 게임 설정에서 돌아올 땐 등장 연출을 건너뛴다
             showHowTo = false;
-            if (seasonFx != null) seasonFx.SetSeason(Season.Spring, false);
+            showSettings = false;
+            showCredits = false;
         }
 
         void GoToRaceSelect()
         {
             mode = Mode.Menu;
             showHowTo = false;
-            camController.FocusOn(titleCenter, 19f);
+            showSettings = false;
+            showCredits = false;
         }
 
         /// <summary>타이틀: 카메라가 천천히 맵 위를 돌고, 계절이 5초마다 바뀐다 (USP 쇼케이스).</summary>
         void UpdateTitle(float dt)
         {
             titleTime += dt;
-            float a = titleTime * 0.07f;
-            camController.FocusOn(titleCenter + new Vector3(Mathf.Cos(a) * 3.5f, 0f, Mathf.Sin(a) * 2.2f), 21f);
 
-            int s = (int)(titleTime / 5f) % 4;
+            int s = (int)(titleTime / 6f) % 4;
             if (s != titleSeason && seasonFx != null)
             {
                 titleSeason = s;
                 seasonFx.SetSeason((Season)s, false);
             }
 
-            if (showHowTo)
+            if (showHowTo || showSettings || showCredits)
             {
-                if (GameInput.CancelPressed || GameInput.EndTurnPressed) showHowTo = false;
+                if (GameInput.CancelPressed)
+                {
+                    if (showSettings) GameSettings.Save();
+                    showHowTo = showSettings = showCredits = false;
+                }
             }
             else if (GameInput.EndTurnPressed)
             {
@@ -336,6 +370,7 @@ namespace HexFourX.Game
                 ShowToast("풍경 미리보기: " + GameData.SeasonOf((Season)preview).Name + " (규칙은 그대로)");
             }
 
+            if (mode != Mode.Playing && stage != null) stage.Tick(dt, cam, seasonFx);
             if (mode == Mode.Title) { UpdateTitle(dt); return; }
             if (mode == Mode.Menu)
             {

@@ -118,6 +118,26 @@ namespace HexFourX.Game
 
         ParticleSystem petals, leaves, snow;
 
+        /// <summary>지금 화면에 적용 중인(블렌드 중이면 중간값) 계절 풍경.</summary>
+        public SeasonLook Current { get { return current; } }
+
+        /// <summary>꽃잎·낙엽·눈이 떨어지는 범위를 옮긴다 (메인 화면 무대 ↔ 게임 맵).</summary>
+        public void SetParticleArea(Vector3 center, Vector3 size)
+        {
+            MoveArea(petals, center, size);
+            MoveArea(leaves, center, size);
+            MoveArea(snow, center, size);
+        }
+
+        static void MoveArea(ParticleSystem ps, Vector3 center, Vector3 size)
+        {
+            if (ps == null) return;
+            ps.transform.position = center + new Vector3(0f, 7f, 0f);
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.scale = new Vector3(size.x + 6f, size.z + 6f, 0.1f);
+            ps.Clear();
+        }
+
         public void Init(HexMapView mapView, Light light, Camera camera, Vector3 center, Vector3 size)
         {
             view = mapView;
@@ -183,9 +203,10 @@ namespace HexFourX.Game
                 PostFx.Color.saturation.Override(l.Saturation);
                 PostFx.Color.colorFilter.Override(l.Filter);
             }
-            SetRate(petals, l.Petals);
-            SetRate(leaves, l.Leaves);
-            SetRate(snow, l.Snow);
+            float on = GameSettings.Particles ? 1f : 0f;
+            SetRate(petals, l.Petals * on);
+            SetRate(leaves, l.Leaves * on);
+            SetRate(snow, l.Snow * on);
         }
 
         static void SetRate(ParticleSystem ps, float rate)

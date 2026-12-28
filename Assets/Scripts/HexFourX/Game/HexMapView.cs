@@ -78,6 +78,9 @@ namespace HexFourX.Game
             }
         }
 
+        /// <summary>물결 반짝임 대상 등록 (메인 화면 무대의 바다도 여기에 넣는다).</summary>
+        public void RegisterWater(GameObject go, Vector3 pos) { AddWater(go, pos); }
+
         void AddWater(GameObject go, Vector3 pos)
         {
             if (go == null) return;
