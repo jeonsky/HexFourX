@@ -69,17 +69,19 @@ namespace HexFourX.Game
         {
             if (s == Season.Spring || s == Season.Summer)
             {
-                l.GroundMul = Mul(l.GroundMul, new Color(0.88f, 1.05f, 0.80f));
-                l.TreeMul = Mul(l.TreeMul, new Color(0.90f, 1.04f, 0.86f));
+                // 라임빛(빨강 성분 과다)을 빼서 차분한 풀색으로
+                l.GroundMul = Mul(l.GroundMul, new Color(0.80f, 0.97f, 0.80f));
+                l.TreeMul = Mul(l.TreeMul, new Color(0.92f, 1.00f, 0.90f));
             }
             else if (s == Season.Autumn)
             {
                 l.GroundMul = Mul(l.GroundMul, new Color(1.00f, 0.98f, 0.92f));
             }
-            l.RockMul = Mul(l.RockMul, s == Season.Winter ? new Color(1f, 1f, 1f) : new Color(1.04f, 1.00f, 0.93f));
+            // 바위는 살짝 차가운 회색으로. 산 위 잔디 캡이 머스터드처럼 뜨지 않게 빨강을 줄인다
+            l.RockMul = Mul(l.RockMul, s == Season.Winter ? new Color(1f, 1f, 1f) : new Color(0.86f, 0.95f, 0.92f));
             l.Sun = Mul(l.Sun, new Color(1.02f, 0.98f, 0.90f));
             l.SunIntensity *= 1.08f;
-            l.Saturation += s == Season.Winter ? 4f : 10f;
+            l.Saturation += s == Season.Winter ? 2f : 2f;
         }
 
         public static SeasonLook Lerp(SeasonLook a, SeasonLook b, float t)

@@ -605,8 +605,9 @@ namespace HexFourX.Game
                 float z = Mathf.Lerp(min.z - 6f, max.z + 7f, (float)rng.NextDouble());
                 bool inside = x > min.x - 3.5f && x < max.x + 3.5f && z > min.z - 3.5f && z < max.z + 3.5f;
                 if (inside) continue;
-                GameObject cloud = ArtLibrary.Spawn("nature/cloud_big", root.transform, new Vector3(x, -1.6f - (float)rng.NextDouble(), z),
-                    1.2f + (float)rng.NextDouble(), (float)rng.NextDouble() * 360f, false);
+                // 구름은 작고 더 아래로: 화면 가장자리에서 시선을 뺏지 않게
+                GameObject cloud = ArtLibrary.Spawn("nature/cloud_big", root.transform, new Vector3(x, -2.4f - (float)rng.NextDouble(), z),
+                    0.7f + 0.5f * (float)rng.NextDouble(), (float)rng.NextDouble() * 360f, false);
                 if (cloud != null)
                 {
                     clouds.Add(cloud.transform);
