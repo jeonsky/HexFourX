@@ -44,6 +44,48 @@ namespace HexFourX.Game
             public Renderer[] RockR;
         }
 
+        // 룩뎁: 바다 물결 반짝임 + 흘러가는 구름
+        public bool WaterFx = true;
+        readonly List<Renderer[]> waterR = new List<Renderer[]>();
+        readonly List<float> waterPhase = new List<float>();
+        readonly List<Transform> clouds = new List<Transform>();
+        readonly List<Vector3> cloudBase = new List<Vector3>();
+        MaterialPropertyBlock waterBlock;
+
+        void Update()
+        {
+            if (!ArtLibrary.Available) return;
+            float time = Time.time;
+            if (waterBlock == null) waterBlock = new MaterialPropertyBlock();
+            Color glow = new Color(0.10f, 0.16f, 0.20f);
+            for (int i = 0; i < waterR.Count; i++)
+            {
+                Renderer[] rs = waterR[i];
+                if (rs == null) continue;
+                waterBlock.Clear();
+                waterBlock.SetColor("_BaseColor", Color.white);
+                waterBlock.SetColor("_Color", Color.white);
+                float w = WaterFx ? Mathf.Pow(0.5f + 0.5f * Mathf.Sin(time * 1.1f + waterPhase[i]), 3f) : 0f;
+                waterBlock.SetColor("_EmissionColor", glow * w);
+                for (int k = 0; k < rs.Length; k++) if (rs[k] != null) rs[k].SetPropertyBlock(waterBlock);
+            }
+            for (int i = 0; i < clouds.Count; i++)
+            {
+                if (clouds[i] == null) continue;
+                float sp = 0.15f + (i % 5) * 0.04f;
+                Vector3 off = WaterFx ? new Vector3(Mathf.Sin(time * sp * 0.3f + i) * 1.4f, Mathf.Sin(time * 0.4f + i * 1.7f) * 0.08f, Mathf.Cos(time * sp * 0.2f + i * 0.5f) * 0.6f) : Vector3.zero;
+                clouds[i].localPosition = cloudBase[i] + off;
+            }
+        }
+
+        void AddWater(GameObject go, Vector3 pos)
+        {
+            if (go == null) return;
+            waterR.Add(go.GetComponentsInChildren<Renderer>(true));
+            // 대각선으로 퍼져 나가는 물결
+            waterPhase.Add(-(pos.x * 0.55f + pos.z * 0.35f));
+        }
+
         // 계절 풍경 (SeasonVisuals가 바꾼다)
         SeasonLook seasonLook = SeasonLook.Of(Season.Spring);
 
@@ -135,6 +177,7 @@ namespace HexFourX.Game
                 CreateTile(list[i]);
             }
 
+            waterR.Clear(); waterPhase.Clear(); clouds.Clear(); cloudBase.Clear();
             if (ArtLibrary.Available) CreateSurroundings();
 
             Refresh();
@@ -537,11 +580,11 @@ namespace HexFourX.Game
 
                 if (coast != null)
                 {
-                    ArtLibrary.Spawn(coast, root.transform, here, 1f, yaw, true);
+                    AddWater(ArtLibrary.Spawn(coast, root.transform, here, 1f, yaw, true), here);
                 }
                 else
                 {
-                    ArtLibrary.Spawn("tiles/hex_water", root.transform, here, 1f, 0f, true);
+                    AddWater(ArtLibrary.Spawn("tiles/hex_water", root.transform, here, 1f, 0f, true), here);
                     if (count == 0 && deco.NextDouble() < 0.22)
                     {
                         string plant = deco.NextDouble() < 0.5 ? "nature/waterlily_A" : (deco.NextDouble() < 0.5 ? "nature/waterplant_A" : "nature/waterlily_B");
@@ -562,8 +605,13 @@ namespace HexFourX.Game
                 float z = Mathf.Lerp(min.z - 6f, max.z + 7f, (float)rng.NextDouble());
                 bool inside = x > min.x - 3.5f && x < max.x + 3.5f && z > min.z - 3.5f && z < max.z + 3.5f;
                 if (inside) continue;
-                ArtLibrary.Spawn("nature/cloud_big", root.transform, new Vector3(x, -1.6f - (float)rng.NextDouble(), z),
+                GameObject cloud = ArtLibrary.Spawn("nature/cloud_big", root.transform, new Vector3(x, -1.6f - (float)rng.NextDouble(), z),
                     1.2f + (float)rng.NextDouble(), (float)rng.NextDouble() * 360f, false);
+                if (cloud != null)
+                {
+                    clouds.Add(cloud.transform);
+                    cloudBase.Add(cloud.transform.localPosition);
+                }
             }
         }
 

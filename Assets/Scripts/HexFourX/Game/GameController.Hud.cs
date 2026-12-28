@@ -71,7 +71,7 @@ namespace HexFourX.Game
         /// <summary>마우스가 클릭 가능한 HUD 위에 있는지 (월드 클릭을 막는 데 쓴다).</summary>
         bool IsOverUi(Vector2 mouse)
         {
-            if (mode == Mode.Menu) return true;
+            if (mode != Mode.Playing) return true;
             if (state != null && state.GameOver) return true;
 
             UiLayout l = MakeLayout();
@@ -117,6 +117,11 @@ namespace HexFourX.Game
             UiLayout l = MakeLayout();
             Ui.S = l.S;
 
+            if (mode == Mode.Title)
+            {
+                DrawTitle(l);
+                return;
+            }
             if (mode == Mode.Menu)
             {
                 DrawMenu(l);
@@ -1284,14 +1289,20 @@ namespace HexFourX.Game
         {
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.45f));
 
-            Rect panel = new Rect((l.W - 800f) * 0.5f, (l.H - 700f) * 0.5f, 800f, 700f);
+            Rect panel = new Rect((l.W - 800f) * 0.5f, (l.H - 560f) * 0.5f, 800f, 560f);
             Ui.Box(panel, GUIContent.none, panelStyle);
 
-            bigStyle.fontSize = 44;
-            ShadowLabel(new Rect(panel.x, panel.y + 18f, panel.width, 56f), "HexFourX", UiTheme.Gold, 44);
-            Ui.Label(new Rect(panel.x, panel.y + 74f, panel.width, 22f), "판타지 턴제 헥스맵 4X  ·  4계절 20턴  ·  종족 × 지형 시너지", centerStyle);
+            if (Ui.Button(new Rect(panel.x + 16f, panel.y + 16f, 112f, 34f), "뒤로 (Esc)", buttonStyle))
+            {
+                Sfx.Play(Sfx.Kind.Click);
+                GoToTitle();
+                return;
+            }
+
+            ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "종족 선택", UiTheme.Gold, 36);
+            Ui.Label(new Rect(panel.x, panel.y + 70f, panel.width, 22f), "선호 지형에서 강해지고, 종족마다 고유 유닛이 있어요", centerStyle);
             Fill(new Rect(panel.x + 200f, panel.y + 106f, panel.width - 400f, 1f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.5f));
-            Ui.Label(new Rect(panel.x, panel.y + 116f, panel.width, 22f), "<color=#" + Hex(UiTheme.Muted) + ">종족을 고르면 바로 시작합니다  (상대 AI 종족은 자동 배정)</color>", centerStyle);
+            Ui.Label(new Rect(panel.x, panel.y + 116f, panel.width, 22f), "<color=#" + Hex(UiTheme.Muted) + ">상대 AI 종족은 자동 배정  ·  규칙은 타이틀의 '게임 방법'에서</color>", centerStyle);
 
             // 난이도: 세그먼트 컨트롤 (선택된 칸만 금색으로 채움) / 튜토리얼: 켜짐·꺼짐 스위치
             float rowW = 560f;
@@ -1359,18 +1370,149 @@ namespace HexFourX.Game
                 }
             }
 
-            smallStyle.wordWrap = true;
-            float iy = panel.y + 548f;
-            Ui.Label(new Rect(panel.x + 30f, iy, panel.width - 60f, 40f),
-                "<color=#" + Hex(UiTheme.Gold) + "><b>계절</b></color>   <color=#94eb8c>봄</color> 식량 +50%  ·  <color=#ffdb61>여름</color> 이동력 +1  ·  <color=#ff994d>가을</color> 식량·생산 +25%  ·  <color=#add6ff>겨울</color> 생산 -50%, 이동력 -1   (5턴마다 변경)",
-                smallStyle);
-            Ui.Label(new Rect(panel.x + 30f, iy + 34f, panel.width - 60f, 40f),
-                "<color=#" + Hex(UiTheme.Gold) + "><b>조작</b></color>   클릭 선택·이동·공격  ·  Space 턴 종료  ·  N 다음 유닛  ·  F 도시 건설  ·  스크롤·WASD 이동  ·  Q/E 줌",
-                smallStyle);
-            Ui.Label(new Rect(panel.x + 30f, iy + 68f, panel.width - 60f, 40f),
-                "<color=#" + Hex(UiTheme.Gold) + "><b>승리</b></color>   적 수도 점령  또는  20턴 종료 시 4X 점수(탐험·확장·개발·정복) 우세",
-                smallStyle);
-            smallStyle.wordWrap = false;
+        }
+
+        // ───────────────────────── 타이틀 화면 ─────────────────────────
+
+        static Texture2D shadeLeft, shadeBottom;
+
+        static Texture2D Ramp(bool horizontal)
+        {
+            const int n = 128;
+            Texture2D t = new Texture2D(horizontal ? n : 1, horizontal ? 1 : n, TextureFormat.RGBA32, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (n - 1f);
+                // 가로: 왼쪽이 진하고 오른쪽으로 사라짐 / 세로(텍스처 y=0이 아래): 아래가 진함
+                float a = horizontal ? 1f - u : 1f - u;
+                a = a * a * (3f - 2f * a);
+                Color c = new Color(0.02f, 0.03f, 0.06f, a);
+                if (horizontal) t.SetPixel(i, 0, c); else t.SetPixel(0, i, c);
+            }
+            t.Apply();
+            return t;
+        }
+
+        void LeftLabel(Rect r, string text, Color color, int size, Font f)
+        {
+            GUIStyle st = new GUIStyle(shadowStyle);
+            st.alignment = TextAnchor.MiddleLeft;
+            st.font = f;
+            st.fontSize = size;
+            st.normal.textColor = new Color(0f, 0f, 0f, 0.75f);
+            Ui.Label(new Rect(r.x + 2f, r.y + 2f, r.width, r.height), text, st);
+            st.normal.textColor = color;
+            Ui.Label(r, text, st);
+        }
+
+        void DrawTitle(UiLayout l)
+        {
+            if (shadeLeft == null) shadeLeft = Ramp(true);
+            if (shadeBottom == null) shadeBottom = Ramp(false);
+
+            // 왼쪽·아래를 어둡게 해서 글자가 맵 위에서도 읽히게
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.82f);
+            Ui.DrawTexture(new Rect(0f, 0f, Mathf.Min(l.W * 0.62f, 820f), l.H), shadeLeft);
+            GUI.color = new Color(1f, 1f, 1f, 0.7f);
+            Ui.DrawTexture(new Rect(0f, l.H - 150f, l.W, 150f), shadeBottom);
+            GUI.color = prev;
+
+            float x0 = 84f;
+            float y = l.H * 0.5f - 200f;
+
+            LeftLabel(new Rect(x0, y, 600f, 24f), "FANTASY   TURN-BASED   HEX 4X", UiTheme.GoldDim, 15, displayFont);
+            y += 26f;
+            LeftLabel(new Rect(x0 - 4f, y, 700f, 104f), "HexFourX", UiTheme.Gold, 92, displayFont);
+            y += 108f;
+            Fill(new Rect(x0, y, 140f, 3f), UiTheme.Gold);
+            y += 20f;
+            LeftLabel(new Rect(x0, y, 700f, 34f), "세 종족, 네 계절, 20턴의 전략", UiTheme.Ink, 26, displayFont);
+            y += 38f;
+            Ui.Label(new Rect(x0, y, 700f, 24f), "<color=#" + Hex(UiTheme.Muted) + ">종족 × 지형 시너지와 계절 변화로 승부하는 캐주얼 4X  ·  한 판 15~30분</color>", labelStyle);
+            y += 52f;
+
+            if (!showHowTo)
+            {
+                if (Ui.Button(new Rect(x0, y, 300f, 56f), "게임 시작", primaryStyle))
+                {
+                    Sfx.Play(Sfx.Kind.Click);
+                    GoToRaceSelect();
+                    return;
+                }
+                if (Ui.Button(new Rect(x0, y + 68f, 300f, 46f), "게임 방법", buttonStyle))
+                {
+                    Sfx.Play(Sfx.Kind.Click);
+                    showHowTo = true;
+                }
+                Ui.Label(new Rect(x0, y + 126f, 300f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">Space  게임 시작</color>", smallStyle);
+            }
+
+            // 아래 왼쪽: 크레딧
+            Ui.Label(new Rect(x0, l.H - 40f, 800f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">v1.2  ·  Unity 6  ·  Art KayKit (CC0)  ·  Font Jua, 나눔고딕 (OFL)</color>", smallStyle);
+            if (!PostFx.UrpActive)
+                Ui.Label(new Rect(x0, l.H - 62f, 800f, 20f), "<color=#ff8a7a>[!] URP 꺼짐: 후처리 미적용 (Project Settings > Graphics 확인)</color>", smallStyle);
+
+            // 아래 오른쪽: 지금 보이는 계절과 효과
+            float cw = 74f, gap = 8f;
+            float sx = l.W - 40f - (cw * 4f + gap * 3f);
+            float sy = l.H - 92f;
+            for (int i = 0; i < 4; i++)
+            {
+                Season s = (Season)i;
+                bool on = i == titleSeason;
+                Color sc = SeasonColor(s);
+                Rect chip = new Rect(sx + i * (cw + gap), sy, cw, 30f);
+                PillRect(chip, on ? new Color(sc.r, sc.g, sc.b, 0.92f) : new Color(0.05f, 0.06f, 0.09f, 0.6f));
+                centerStyle.normal.textColor = on ? new Color(0.08f, 0.09f, 0.12f) : UiTheme.Muted;
+                Ui.Label(chip, GameData.SeasonOf(s).Name, centerStyle);
+                centerStyle.normal.textColor = UiTheme.Ink;
+            }
+            SeasonStats cur = GameData.SeasonOf((Season)titleSeason);
+            GUIStyle rs = new GUIStyle(labelStyle);
+            rs.alignment = TextAnchor.MiddleRight;
+            Ui.Label(new Rect(l.W - 640f, sy + 38f, 600f, 22f), "<color=#" + Hex(SeasonColor((Season)titleSeason)) + "><b>" + cur.Name + "</b></color>  " + cur.Description, rs);
+
+            if (showHowTo) DrawHowTo(l);
+        }
+
+        void DrawHowTo(UiLayout l)
+        {
+            Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
+            Rect panel = new Rect((l.W - 780f) * 0.5f, (l.H - 520f) * 0.5f, 780f, 520f);
+            Ui.Box(panel, GUIContent.none, panelStyle);
+            ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "게임 방법", UiTheme.Gold, 34);
+
+            string g = "<color=#" + Hex(UiTheme.Gold) + "><b>";
+            string[,] rows =
+            {
+                { "목표", "개척자로 도시를 세우고 탐험·확장·개발·정복으로 상대 AI보다 앞서세요." },
+                { "한 판", "4계절 × 5턴 = 20턴.  나와 AI가 번갈아 한 턴씩 진행해요." },
+                { "종족", "인간(평지) · 엘프(숲) · 드워프(산) — 선호 지형에서 자원 보너스와 공격·방어 +25%" },
+                { "계절", "<color=#94eb8c>봄</color> 식량 +50%  ·  <color=#ffdb61>여름</color> 이동력 +1  ·  <color=#ff994d>가을</color> 식량·생산 +25%  ·  <color=#add6ff>겨울</color> 생산 -50%, 이동력 -1" },
+                { "상성", "기사 → 궁수 → 방패병 → 기사   (유리한 상대에게 피해 ×1.5)" },
+                { "유적", "맵의 유적에 유닛을 보내면 보급품 · 신병 · 고대 지도 중 하나를 얻어요." },
+                { "조작", "클릭 선택·이동·공격  ·  Space 턴 종료  ·  N 다음 유닛  ·  F 도시 건설  ·  스크롤·WASD 이동  ·  Q/E 줌" },
+                { "승리", "적 수도 점령,  또는 20턴 종료 시 4X 점수(탐험·확장·개발·정복) 우세" },
+            };
+            float y = panel.y + 82f;
+            for (int i = 0; i < rows.GetLength(0); i++)
+            {
+                if (i % 2 == 0) Fill(new Rect(panel.x + 24f, y - 4f, panel.width - 48f, 44f), new Color(1f, 1f, 1f, 0.035f));
+                Ui.Label(new Rect(panel.x + 40f, y, 70f, 36f), g + rows[i, 0] + "</b></color>", labelStyle);
+                labelStyle.wordWrap = true;
+                Ui.Label(new Rect(panel.x + 110f, y, panel.width - 150f, 36f), rows[i, 1], labelStyle);
+                labelStyle.wordWrap = false;
+                y += 46f;
+            }
+
+            if (Ui.Button(new Rect(panel.center.x - 110f, panel.yMax - 62f, 220f, 44f), "닫기 (Esc)", buttonStyle))
+            {
+                Sfx.Play(Sfx.Kind.Click);
+                showHowTo = false;
+            }
         }
 
         void DrawGameOver(UiLayout l)

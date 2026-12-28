@@ -14,7 +14,7 @@ namespace HexFourX.Game
         const int FirstSeed = 20261208;
         const float AiThinkTime = 0.6f;
 
-        enum Mode { Menu, Playing }
+        enum Mode { Title, Menu, Playing }
 
         sealed class Popup
         {
@@ -34,7 +34,12 @@ namespace HexFourX.Game
         Light sunLight;
 
         // 게임
-        Mode mode = Mode.Menu;
+        Mode mode = Mode.Title;
+        // 타이틀 화면
+        Vector3 titleCenter;
+        float titleTime;
+        int titleSeason;
+        bool showHowTo;
         GameState state;
         AiPlayer ai;
         Race humanRace = Race.Human;
@@ -132,12 +137,7 @@ namespace HexFourX.Game
                 light.color = new Color(1.00f, 0.97f, 0.92f);
                 light.intensity = 0.95f;
                 light.shadows = LightShadows.Soft;
-                light.shadowStrength = 0.65f;
-                lightObject.transform.rotation = Quaternion.Euler(48f, -38f, 0f);
-                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-                RenderSettings.ambientSkyColor = new Color(0.52f, 0.57f, 0.66f);
-                RenderSettings.ambientEquatorColor = new Color(0.42f, 0.45f, 0.48f);
-                RenderSettings.ambientGroundColor = new Color(0.28f, 0.27f, 0.26f);
+                ApplySceneLook();
                 camController.Pitch = 50f;
                 camController.Distance = 13f;
                 camController.MaxDistance = 24f;
@@ -157,6 +157,36 @@ namespace HexFourX.Game
             studioObject.transform.SetParent(transform, false);
             portraits = studioObject.AddComponent<PortraitStudio>();
             cam.cullingMask &= ~(1 << PortraitStudio.PortraitLayer);
+        }
+
+        /// <summary>
+        /// 룩뎁: 햇빛 각도·그림자·환경광·안개. 켜면 해가 낮아져 그림자가 길어지고(입체감),
+        /// 하늘빛 환경광 + 따뜻한 땅 반사광으로 동화풍 디오라마 톤이 된다.
+        /// </summary>
+        void ApplySceneLook()
+        {
+            if (sunLight == null || !ArtLibrary.Available) return;
+            bool on = PostFx.LookDev;
+            sunLight.transform.rotation = on ? Quaternion.Euler(40f, -42f, 0f) : Quaternion.Euler(48f, -38f, 0f);
+            sunLight.shadowStrength = on ? 0.85f : 0.65f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = on ? new Color(0.60f, 0.67f, 0.82f) : new Color(0.52f, 0.57f, 0.66f);
+            RenderSettings.ambientEquatorColor = on ? new Color(0.52f, 0.52f, 0.50f) : new Color(0.42f, 0.45f, 0.48f);
+            RenderSettings.ambientGroundColor = on ? new Color(0.36f, 0.30f, 0.24f) : new Color(0.28f, 0.27f, 0.26f);
+            RenderSettings.fog = on;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 24f;
+            RenderSettings.fogEndDistance = 62f;
+        }
+
+        void ToggleLookDev()
+        {
+            PostFx.LookDev = !PostFx.LookDev;
+            PostFx.ApplyGrade();
+            ApplySceneLook();
+            if (seasonFx != null) seasonFx.Reapply();
+            if (view != null) view.WaterFx = PostFx.LookDev;
+            ShowToast(PostFx.LookDev ? "룩뎁 v2 켬 (L로 비교)" : "이전 룩 (L로 비교)");
         }
 
         // ───────────────────────── 게임 시작 ─────────────────────────
@@ -234,8 +264,50 @@ namespace HexFourX.Game
             view.Build(map);
             Vector3 min, max;
             view.GetBounds(out min, out max);
-            camController.Setup((min + max) * 0.5f, min, max);
+            titleCenter = (min + max) * 0.5f;
+            camController.Setup(titleCenter, min, max);
             if (seasonFx != null) seasonFx.SetSeason(Season.Spring, true);
+        }
+
+        void GoToTitle()
+        {
+            mode = Mode.Title;
+            titleTime = 0f;
+            titleSeason = 0;
+            showHowTo = false;
+            if (seasonFx != null) seasonFx.SetSeason(Season.Spring, false);
+        }
+
+        void GoToRaceSelect()
+        {
+            mode = Mode.Menu;
+            showHowTo = false;
+            camController.FocusOn(titleCenter, 19f);
+        }
+
+        /// <summary>타이틀: 카메라가 천천히 맵 위를 돌고, 계절이 5초마다 바뀐다 (USP 쇼케이스).</summary>
+        void UpdateTitle(float dt)
+        {
+            titleTime += dt;
+            float a = titleTime * 0.07f;
+            camController.FocusOn(titleCenter + new Vector3(Mathf.Cos(a) * 3.5f, 0f, Mathf.Sin(a) * 2.2f), 21f);
+
+            int s = (int)(titleTime / 5f) % 4;
+            if (s != titleSeason && seasonFx != null)
+            {
+                titleSeason = s;
+                seasonFx.SetSeason((Season)s, false);
+            }
+
+            if (showHowTo)
+            {
+                if (GameInput.CancelPressed || GameInput.EndTurnPressed) showHowTo = false;
+            }
+            else if (GameInput.EndTurnPressed)
+            {
+                Sfx.Play(Sfx.Kind.Click);
+                GoToRaceSelect();
+            }
         }
 
         // ───────────────────────── 매 프레임 ─────────────────────────
@@ -254,6 +326,8 @@ namespace HexFourX.Game
                 if (popups[i].Age > 1.8f) popups.RemoveAt(i);
             }
 
+            if (GameInput.LookToggleKey) ToggleLookDev();
+
             // 계절 풍경 미리보기 (1~4) — 시연용. 실제 규칙은 바뀌지 않고, 다음 행동 때 원래 계절로 돌아온다.
             int preview = GameInput.SeasonPreviewKey;
             if (preview >= 0 && seasonFx != null)
@@ -262,7 +336,13 @@ namespace HexFourX.Game
                 ShowToast("풍경 미리보기: " + GameData.SeasonOf((Season)preview).Name + " (규칙은 그대로)");
             }
 
-            if (mode != Mode.Playing || state == null) return;
+            if (mode == Mode.Title) { UpdateTitle(dt); return; }
+            if (mode == Mode.Menu)
+            {
+                if (GameInput.CancelPressed) { Sfx.Play(Sfx.Kind.Click); GoToTitle(); }
+                return;
+            }
+            if (state == null) return;
 
             if (aiPending)
             {

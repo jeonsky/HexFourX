@@ -114,6 +114,11 @@ namespace HexFourX.Game
         }
 
         /// <summary>계절 풍경 미리보기 키: 1 봄 · 2 여름 · 3 가을 · 4 겨울 (없으면 -1).</summary>
+        public static bool LookToggleKey
+        {
+            get { Keyboard k = Keyboard.current; return k != null && k.lKey.wasPressedThisFrame; }
+        }
+
         public static int SeasonPreviewKey
         {
             get
@@ -243,6 +248,11 @@ namespace HexFourX.Game
                 if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) y -= 1f;
                 return new Vector2(x, y);
             }
+        }
+
+        public static bool LookToggleKey
+        {
+            get { return Input.GetKeyDown(KeyCode.L); }
         }
 
         public static int SeasonPreviewKey

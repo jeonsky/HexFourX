@@ -55,7 +55,31 @@ namespace HexFourX.Game
                     l.Snow = 110f;
                     break;
             }
+            if (PostFx.LookDev) Grade(ref l, s);
             return l;
+        }
+
+        static Color Mul(Color a, Color b) { return new Color(a.r * b.r, a.g * b.g, a.b * b.b, a.a); }
+
+        /// <summary>
+        /// 룩뎁 v2: KayKit 잔디의 누런 올리브 톤을 싱그러운 초록으로, 바위는 따뜻한 회색으로,
+        /// 햇빛은 골든아워 쪽으로. 계절 차이는 그대로 두고 그 위에 한 겹 얹는다.
+        /// </summary>
+        static void Grade(ref SeasonLook l, Season s)
+        {
+            if (s == Season.Spring || s == Season.Summer)
+            {
+                l.GroundMul = Mul(l.GroundMul, new Color(0.88f, 1.05f, 0.80f));
+                l.TreeMul = Mul(l.TreeMul, new Color(0.90f, 1.04f, 0.86f));
+            }
+            else if (s == Season.Autumn)
+            {
+                l.GroundMul = Mul(l.GroundMul, new Color(1.00f, 0.98f, 0.92f));
+            }
+            l.RockMul = Mul(l.RockMul, s == Season.Winter ? new Color(1f, 1f, 1f) : new Color(1.04f, 1.00f, 0.93f));
+            l.Sun = Mul(l.Sun, new Color(1.02f, 0.98f, 0.90f));
+            l.SunIntensity *= 1.08f;
+            l.Saturation += s == Season.Winter ? 4f : 10f;
         }
 
         public static SeasonLook Lerp(SeasonLook a, SeasonLook b, float t)
@@ -109,6 +133,15 @@ namespace HexFourX.Game
             Apply(current);
         }
 
+        /// <summary>룩뎁 켬/끔이 바뀌었을 때 지금 계절의 풍경을 다시 계산해 부드럽게 전환한다.</summary>
+        public void Reapply()
+        {
+            if (!initialized) return;
+            from = current;
+            to = SeasonLook.Of(season);
+            t = 0f;
+        }
+
         /// <summary>계절을 지정 (바뀌었으면 부드럽게 전환, instant면 즉시).</summary>
         public void SetSeason(Season s, bool instant)
         {
@@ -140,6 +173,9 @@ namespace HexFourX.Game
                 sun.intensity = l.SunIntensity;
             }
             if (cam != null) cam.backgroundColor = l.Sky;
+            // 먼 곳이 하늘색으로 살짝 흐려져서 디오라마 같은 깊이감이 생긴다
+            RenderSettings.fog = PostFx.LookDev;
+            RenderSettings.fogColor = Color.Lerp(l.Sky, Color.white, 0.25f);
             if (PostFx.Color != null)
             {
                 PostFx.Color.saturation.Override(l.Saturation);
