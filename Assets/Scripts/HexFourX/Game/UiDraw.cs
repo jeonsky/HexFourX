@@ -55,13 +55,28 @@ namespace HexFourX.Game
 
         public static void Box(Rect r, GUIContent content, GUIStyle style)
         {
-            GUI.Box(R(r), content, style);
+            Rect pr = R(r);
+            UiSkin.Skin skin = UiSkin.Get(style);
+            if (skin != null) UiSkin.NineSlice(pr, skin.Normal, skin.TexBorder, skin.DrawBorder * S);
+            GUI.Box(pr, content, style);
         }
 
         public static bool Button(Rect r, string text, GUIStyle style)
         {
             int f = Push(style);
-            bool clicked = GUI.Button(R(r), T(Glyphs(text, style)), style);
+            Rect pr = R(r);
+            UiSkin.Skin skin = UiSkin.Get(style);
+            if (skin != null)
+            {
+                // 상태별 텍스처: 호버(마우스 올림) / 눌림(호버 + 마우스 누르는 중)
+                bool hover = GUI.enabled && Event.current != null && pr.Contains(Event.current.mousePosition);
+                bool pressed = hover && GUIUtility.hotControl != 0;
+                Color prev = GUI.color;
+                if (!GUI.enabled) GUI.color = new Color(prev.r, prev.g, prev.b, prev.a * 0.5f);
+                UiSkin.NineSlice(pr, pressed ? skin.Active : hover ? skin.Hover : skin.Normal, skin.TexBorder, skin.DrawBorder * S);
+                GUI.color = prev;
+            }
+            bool clicked = GUI.Button(pr, T(Glyphs(text, style)), style);
             style.fontSize = f;
             if (clicked) Sfx.Play(Sfx.Kind.Click);
             return clicked;
@@ -70,6 +85,15 @@ namespace HexFourX.Game
         public static bool Button(Rect r, GUIContent content, GUIStyle style)
         {
             return Button(r, content.text ?? "", style);
+        }
+
+        /// <summary>폭이 width(가상 좌표)일 때 글자가 차지하는 높이 (줄바꿈 포함, 가상 좌표).</summary>
+        public static float Height(string text, GUIStyle style, float width)
+        {
+            int f = Push(style);
+            float h = style.CalcHeight(new GUIContent(T(Glyphs(text, style))), width * S);
+            style.fontSize = f;
+            return h / Mathf.Max(0.01f, S);
         }
 
         public static void DrawTexture(Rect r, Texture tex)

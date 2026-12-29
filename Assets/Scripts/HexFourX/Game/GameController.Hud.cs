@@ -39,6 +39,7 @@ namespace HexFourX.Game
         GUIStyle shadowStyle;
         GUIStyle panelStyle;
         GUIStyle barStyle;
+        GUIStyle modalStyle;   // 큰 팝업(종족 선택·게임 방법·설정·제작진·결과): 모서리 장식이 있는 금테
         GUIStyle buttonStyle;
         GUIStyle primaryStyle;
         GUIStyle cardStyle;
@@ -113,6 +114,7 @@ namespace HexFourX.Game
         void OnGUI()
         {
             EnsureStyles();
+            GUI.color = Color.white; // 팝업 페이드가 남긴 투명도가 다음 프레임에 새지 않게
 
             UiLayout l = MakeLayout();
             Ui.S = l.S;
@@ -244,12 +246,32 @@ namespace HexFourX.Game
                 new Color(0.60f, 0.43f, 0.15f), new Color(0.74f, 0.54f, 0.20f), new Color(0.48f, 0.34f, 0.12f),
                 new Color(1f, 0.88f, 0.55f), Color.white);
             primaryStyle.fontSize = 17;
+            modalStyle = BoxStyle(UiTheme.RoundedRect(new Color(0.07f, 0.085f, 0.125f, 0.95f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.7f), 9f, 1.5f));
+
+            // ── 판타지 스킨 (텍스처가 있으면 위 단색 상자 대신 금테 9-slice로 그린다) ──
+            UiSkin.Register(modalStyle, "ui_panel", null, null, 64, 26f);
+            UiSkin.Register(panelStyle, "ui_frame", null, null, 48, 11f);
+            UiSkin.Register(cardStyle, "ui_card", null, null, 48, 11f);
+            UiSkin.Register(barStyle, "ui_bar", null, null, 48, 11f);
+            if (UiSkin.Register(buttonStyle, "ui_btn_secondary_normal", "ui_btn_secondary_hover", "ui_btn_secondary_active", 28, 13f))
+            {
+                buttonStyle.padding = new RectOffset(14, 14, 2, 4);
+            }
+            if (UiSkin.Register(primaryStyle, "ui_btn_primary_normal", "ui_btn_primary_hover", "ui_btn_primary_active", 28, 13f))
+            {
+                // 밝은 금색 버튼엔 어두운 글자가 더 또렷하다
+                Color ink = new Color(0.25f, 0.14f, 0.05f);
+                primaryStyle.normal.textColor = ink;
+                primaryStyle.hover.textColor = ink;
+                primaryStyle.active.textColor = ink;
+                primaryStyle.padding = new RectOffset(14, 14, 2, 4);
+            }
         }
 
         static void Fill(Rect r, Color c)
         {
             Color prev = GUI.color;
-            GUI.color = c;
+            GUI.color = new Color(c.r, c.g, c.b, c.a * prev.a); // 바깥 페이드(GUI.color 투명도)를 존중
             Ui.DrawTexture(r, Texture2D.whiteTexture);
             GUI.color = prev;
         }
@@ -258,7 +280,7 @@ namespace HexFourX.Game
         static void PillRect(Rect r, Color c)
         {
             Color prev = GUI.color;
-            GUI.color = c;
+            GUI.color = new Color(c.r, c.g, c.b, c.a * prev.a);
             if (pillBox == null || r.width < 20f || r.height < 20f) Ui.DrawTexture(r, UiTheme.Circle != null ? UiTheme.Circle : UiTheme.Pill);
             else Ui.Box(r, GUIContent.none, pillBox);
             GUI.color = prev;
@@ -636,8 +658,14 @@ namespace HexFourX.Game
             UpdateTutorial();
             if (tutorialStep < 0 || tutorialStep >= TutorialTexts.Length) { tutorialStep = -1; tutorialRect = new Rect(0f, 0f, 0f, 0f); return; }
 
-            float w = 620f;
-            Rect r = new Rect((l.W - w) * 0.5f, TopH + 18f, w, 90f);
+            // 문장 길이에 맞춰 상자 높이를 늘린다 (줄바꿈돼도 글자가 상자 밖으로 안 나가게)
+            float w = 680f;
+            float textW = w - 168f;
+            labelStyle.wordWrap = true;
+            float textH = Mathf.Max(24f, Ui.Height(TutorialTexts[tutorialStep], labelStyle, textW));
+            labelStyle.wordWrap = false;
+            float boxH = Mathf.Max(90f, 42f + textH + 16f);
+            Rect r = new Rect((l.W - w) * 0.5f, TopH + 18f, w, boxH);
             tutorialRect = r;
 
             float p = Pulse(3f);
@@ -646,12 +674,12 @@ namespace HexFourX.Game
             Ui.Label(new Rect(r.x + 16f, r.y + 10f, 300f, 24f), "튜토리얼  " + (tutorialStep + 1) + " / " + TutorialTexts.Length, titleStyle);
             smallStyle.wordWrap = true;
             labelStyle.wordWrap = true;
-            Ui.Label(new Rect(r.x + 16f, r.y + 38f, w - 150f, 46f), TutorialTexts[tutorialStep], labelStyle);
+            Ui.Label(new Rect(r.x + 16f, r.y + 40f, textW, textH + 4f), TutorialTexts[tutorialStep], labelStyle);
             labelStyle.wordWrap = false;
             smallStyle.wordWrap = false;
 
             bool last = tutorialStep == TutorialTexts.Length - 1;
-            if (Ui.Button(new Rect(r.xMax - 118f, r.y + 26f, 104f, 38f), last ? "시작하기" : "건너뛰기", last ? primaryStyle : buttonStyle))
+            if (Ui.Button(new Rect(r.xMax - 130f, r.center.y - 19f, 112f, 38f), last ? "시작하기" : "건너뛰기", last ? primaryStyle : buttonStyle))
             {
                 tutorialStep = -1;
                 tutorialEnabled = false; // 다음 판부터는 끔
@@ -1287,10 +1315,11 @@ namespace HexFourX.Game
 
         void DrawMenu(UiLayout l)
         {
+            BeginFade("race");
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.45f));
 
             Rect panel = new Rect((l.W - 800f) * 0.5f, (l.H - 560f) * 0.5f, 800f, 560f);
-            Ui.Box(panel, GUIContent.none, panelStyle);
+            Ui.Box(panel, GUIContent.none, modalStyle);
 
             if (Ui.Button(new Rect(panel.x + 16f, panel.y + 16f, 112f, 34f), "뒤로 (Esc)", buttonStyle))
             {
@@ -1535,6 +1564,7 @@ namespace HexFourX.Game
             if (showHowTo) DrawHowTo(l);
             if (showSettings) DrawSettings(l);
             if (showCredits) DrawCredits(l);
+            GUI.color = prev;
 
             // 시작 페이드인 (검은 화면에서)
             float black = 1f - Smooth01(t / 1.4f);
@@ -1561,6 +1591,32 @@ namespace HexFourX.Game
             }
         }
 
+        // ───────────────────────── UI 애니메이션 ─────────────────────────
+
+        readonly Dictionary<string, float> appearStart = new Dictionary<string, float>();
+        readonly Dictionary<string, int> appearFrame = new Dictionary<string, int>();
+
+        /// <summary>
+        /// 팝업이 열린 순간부터 0→1로 차오르는 값 (부드러운 페이드인).
+        /// 직전 프레임에 그려지지 않았으면 "새로 열림"으로 보고 다시 시작한다.
+        /// </summary>
+        float Appear(string key, float duration = 0.22f)
+        {
+            int f = Time.frameCount;
+            int last;
+            if (!appearFrame.TryGetValue(key, out last) || last < f - 2) appearStart[key] = Time.unscaledTime;
+            appearFrame[key] = f;
+            return Smooth01((Time.unscaledTime - appearStart[key]) / duration);
+        }
+
+        /// <summary>팝업 그리기 시작: 전체 투명도를 페이드 값으로 맞춘다 (끝나면 EndFade).</summary>
+        Color BeginFade(string key)
+        {
+            Color prev = GUI.color;
+            GUI.color = new Color(prev.r, prev.g, prev.b, prev.a * Appear(key));
+            return prev;
+        }
+
         // ───────────────────────── 설정 · 제작진 ─────────────────────────
 
         /// <summary>10칸 막대 (클릭한 칸까지 채워짐).</summary>
@@ -1585,9 +1641,10 @@ namespace HexFourX.Game
 
         void DrawSettings(UiLayout l)
         {
+            BeginFade("settings");
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
             Rect panel = new Rect((l.W - 620f) * 0.5f, (l.H - 360f) * 0.5f, 620f, 360f);
-            Ui.Box(panel, GUIContent.none, panelStyle);
+            Ui.Box(panel, GUIContent.none, modalStyle);
             ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "설정", UiTheme.Gold, 34);
 
             float x0 = panel.x + 50f, x1 = panel.x + 210f, y = panel.y + 96f;
@@ -1626,9 +1683,10 @@ namespace HexFourX.Game
 
         void DrawCredits(UiLayout l)
         {
+            BeginFade("credits");
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
             Rect panel = new Rect((l.W - 620f) * 0.5f, (l.H - 420f) * 0.5f, 620f, 420f);
-            Ui.Box(panel, GUIContent.none, panelStyle);
+            Ui.Box(panel, GUIContent.none, modalStyle);
             ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "제작진", UiTheme.Gold, 34);
 
             string[,] rows =
@@ -1657,9 +1715,10 @@ namespace HexFourX.Game
 
         void DrawHowTo(UiLayout l)
         {
+            BeginFade("howto");
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.05f, 0.55f));
             Rect panel = new Rect((l.W - 780f) * 0.5f, (l.H - 520f) * 0.5f, 780f, 520f);
-            Ui.Box(panel, GUIContent.none, panelStyle);
+            Ui.Box(panel, GUIContent.none, modalStyle);
             ShadowLabel(new Rect(panel.x, panel.y + 16f, panel.width, 50f), "게임 방법", UiTheme.Gold, 34);
 
             string g = "<color=#" + Hex(UiTheme.Gold) + "><b>";
@@ -1694,10 +1753,11 @@ namespace HexFourX.Game
 
         void DrawGameOver(UiLayout l)
         {
+            BeginFade("gameover");
             Fill(new Rect(0f, 0f, l.W, l.H), new Color(0f, 0f, 0f, 0.6f));
 
             Rect panel = new Rect((l.W - 580f) * 0.5f, (l.H - 490f) * 0.5f, 580f, 490f);
-            Ui.Box(panel, GUIContent.none, panelStyle);
+            Ui.Box(panel, GUIContent.none, modalStyle);
 
             string title;
             Color color;
