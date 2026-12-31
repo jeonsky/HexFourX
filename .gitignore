@@ -9,3 +9,7 @@ Builds/
 .DS_Store
 .vscode/
 verify/
+
+# 자작 배경음악은 공개 레포에 올리지 않는다 (빌드에는 들어감)
+Assets/HexFourXArt/Resources/HexArt/audio/menu_theme.ogg
+Assets/HexFourXArt/Resources/HexArt/audio/menu_theme.ogg.meta

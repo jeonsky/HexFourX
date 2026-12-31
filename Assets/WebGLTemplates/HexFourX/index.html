@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f19; overflow: hidden; }
+  div#wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas#unity-canvas { display: block; background: #0b0f19; outline: none; }
+  div#loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+    background: radial-gradient(ellipse at center, #1c2436 0%, #0b0f19 75%); color: #efe9dc;
+    font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; transition: opacity .4s; }
+  svg#crest { width: 64px; height: 64px; }
+  div#loading h1 { margin: 0; font-size: 46px; font-weight: 800; letter-spacing: 1px; color: #ecc56c;
+    text-shadow: 0 3px 0 rgba(0,0,0,.55); }
+  div#rule { display: flex; align-items: center; gap: 10px; }
+  div#rule i { display: block; width: 90px; height: 2px; background: #ecc56c; opacity: .8; }
+  div#rule b { display: block; width: 9px; height: 9px; border-radius: 50%; background: #ecc56c; }
+  div#bar { width: min(360px, 70vw); height: 14px; border-radius: 7px; background: #1a2131; border: 2px solid #8c6a2c; overflow: hidden; }
+  div#fill { width: 4%; height: 100%; background: linear-gradient(#ffe3a0, #c8952f); transition: width .2s; }
+  div#tip { font-size: 15px; color: #9aa3b5; text-align: center; line-height: 1.6; padding: 0 24px; white-space: pre-line; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+<div id="loading">
+  <svg id="crest" viewBox="0 0 100 100"><polygon points="50,3 91,26.5 91,73.5 50,97 9,73.5 9,26.5" fill="#1a2234" stroke="#ecc56c" stroke-width="7"/>
+    <polygon points="50,20 76,35 76,65 50,80 24,65 24,35" fill="none" stroke="#ecc56c" stroke-width="2.5" opacity=".8"/>
+    <polygon points="50,36 58,50 50,64 42,50" fill="#ecc56c"/></svg>
+  <h1>{{{ PRODUCT_NAME }}}</h1>
+  <div id="rule"><i></i><b></b><i></i></div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="tip">지도를 펼치는 중이에요</div>
+</div>
+<script>
+  var canvas = document.getElementById("unity-canvas"), loading = document.getElementById("loading"),
+      fill = document.getElementById("fill"), tip = document.getElementById("tip");
+  // 창 크기에 맞춰 16:9를 유지한다
+  function fit() {
+    var w = Math.min(innerWidth, innerHeight * 16 / 9);
+    canvas.style.width = Math.round(w) + "px";
+    canvas.style.height = Math.round(w * 9 / 16) + "px";
+  }
+  addEventListener("resize", fit); fit();
+  function fail(m) { loading.style.display = "flex"; loading.style.opacity = 1; tip.textContent = "게임을 불러오지 못했어요. 새로고침하거나 최신 크롬으로 열어 주세요\n" + m; }
+
+  var base = "Build", s = document.createElement("script");
+  s.src = base + "/{{{ LOADER_FILENAME }}}";
+  s.onerror = function () { fail(""); };
+  s.onload = function () {
+    createUnityInstance(canvas, {
+      dataUrl: base + "/{{{ DATA_FILENAME }}}",
+      frameworkUrl: base + "/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_THREADS
+      workerUrl: base + "/{{{ WORKER_FILENAME }}}",
+#endif
+#if USE_WASM
+      codeUrl: base + "/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+      symbolsUrl: base + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+    }, function (p) { fill.style.width = Math.max(4, p * 100) + "%"; })
+    .then(function () { loading.style.opacity = 0; setTimeout(function () { loading.style.display = "none"; }, 400); canvas.focus(); })
+    .catch(function (e) { fail(String(e)); });
+  };
+  document.body.appendChild(s);
+</script>
+</body>
+</html>

@@ -39,7 +39,7 @@ namespace HexFourX.Game
     }
 
     /// <summary>
-    /// 배경음악. 메인 화면 테마(The Ancient Legend, Vitalezzz, CC0)를 루프로 틀고, 게임이 시작되면 천천히 줄인다.
+    /// 배경음악. 메인 화면 테마(HexFourX Theme, 하늘 편곡·제작)를 루프로 틀고, 게임이 시작되면 천천히 줄인다.
     /// 곡을 바꾸려면 Resources/HexArt/audio/menu_theme 파일만 교체하면 된다.
     /// </summary>
     public sealed class Music : MonoBehaviour

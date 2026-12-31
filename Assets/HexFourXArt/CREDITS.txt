@@ -12,7 +12,6 @@ HexFourX 아트 에셋 (모두 CC0, 상업적 이용 가능, 출처 표기 의�
 - Nanum Gothic Bold — Sandoll / NAVER (Google Fonts) → 본문
 라이선스 전문: Resources/HexArt/Fonts/*-OFL.txt
 
-음악 (CC0, 상업적 이용 가능, 출처 표기 의무 없음)
-- The Ancient Legend — Vitalezzz (OpenGameArt)  → 메인 화면 테마
-  https://opengameart.org/content/the-ancient-legend
-  게임용으로 끝부분 무음을 자르고 짧은 페이드를 넣어 OGG로 변환함
+음악
+- HexFourX Theme — 편곡·제작 하늘 (Claude와 함께 만든 스케치를 바탕으로 GarageBand에서 편곡)
+  © 2026 jeonsky. 배경음악 무단 사용을 금지합니다. (공개 레포에는 포함하지 않음)

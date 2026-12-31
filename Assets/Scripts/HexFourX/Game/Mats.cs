@@ -22,8 +22,14 @@ namespace HexFourX.Game
             return material;
         }
 
+        /// <summary>
+        /// 기본 머티리얼 원본. 빌드에서는 Primitive 기본 머티리얼이 URP용이 아니라(분홍색으로 보임)
+        /// Resources에 넣어 둔 URP Lit 머티리얼(HexLit)을 쓴다. 이 파일은 빌드 메뉴가 자동으로 만든다.
+        /// </summary>
         static Material FindTemplate()
         {
+            Material asset = Resources.Load<Material>("HexArt/Materials/HexLit");
+            if (asset != null) return asset;
             GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
             Material found = probe.GetComponent<Renderer>().sharedMaterial;
             Object.Destroy(probe);

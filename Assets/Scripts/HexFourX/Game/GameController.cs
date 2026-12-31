@@ -40,6 +40,15 @@ namespace HexFourX.Game
         float titleTime;
         int titleSeason;
         bool showHowTo;
+
+        /// <summary>웹(itch.io) 빌드인지. 브라우저는 첫 클릭 전엔 소리를 막고, 오른쪽 아래를 전체 화면 버튼이 가린다.</summary>
+#if UNITY_WEBGL && !UNITY_EDITOR
+        public const bool IsWeb = true;
+#else
+        public const bool IsWeb = false;
+#endif
+        /// <summary>웹: "클릭해서 시작" 화면을 띄우고 기다리는 중 (클릭해야 음악이 나올 수 있다).</summary>
+        bool waitClick = IsWeb;
         bool showSettings;
         bool showCredits;
         MenuStage stage;
@@ -110,6 +119,15 @@ namespace HexFourX.Game
             stage.Restart();
             camController.enabled = !stage.Active;
             if (seasonFx != null && stage.Active) seasonFx.SetParticleArea(stage.Origin + new Vector3(0f, 0f, 1.5f), new Vector3(12f, 0f, 10f));
+            if (music != null && !waitClick) music.PlayMenu();
+        }
+
+        /// <summary>웹: 첫 클릭으로 시작 (음악·등장 연출을 이때부터 튼다).</summary>
+        void StartFromClick()
+        {
+            waitClick = false;
+            titleTime = 0f;
+            if (stage != null) stage.Restart();
             if (music != null) music.PlayMenu();
         }
 
@@ -331,6 +349,7 @@ namespace HexFourX.Game
         /// <summary>타이틀: 카메라가 천천히 맵 위를 돌고, 계절이 5초마다 바뀐다 (USP 쇼케이스).</summary>
         void UpdateTitle(float dt)
         {
+            if (waitClick) { titleTime = 0f; return; }
             titleTime += dt;
 
             int s = (int)(titleTime / 6f) % 4;

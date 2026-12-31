@@ -61,8 +61,10 @@ namespace HexFourX.Game
             l.Top = new Rect(8f, 8f, l.W - 16f, TopH);
             l.Left = new Rect(10f, l.H - 10f - 290f, 344f, 290f);
             l.Log = new Rect(l.W - 10f - 330f, TopH + 18f, 330f, 100f);
-            l.EndTurn = new Rect(l.W - 10f - 220f, l.H - 10f - 64f, 220f, 64f);
-            l.NextUnit = new Rect(l.W - 10f - 220f, l.H - 10f - 64f - 8f - 36f, 220f, 36f);
+            // 웹(itch.io)은 오른쪽 아래 구석을 전체 화면 버튼이 가려서 오른쪽 버튼들을 조금 올린다
+            float bottom = IsWeb ? 54f : 10f;
+            l.EndTurn = new Rect(l.W - 10f - 220f, l.H - bottom - 64f, 220f, 64f);
+            l.NextUnit = new Rect(l.W - 10f - 220f, l.H - bottom - 64f - 8f - 36f, 220f, 36f);
             l.ZoomOut = new Rect(l.NextUnit.x, l.NextUnit.y - 8f - 40f, 106f, 40f);
             l.ZoomIn = new Rect(l.NextUnit.x + 114f, l.NextUnit.y - 8f - 40f, 106f, 40f);
             l.TileInfo = new Rect((l.W - 460f) * 0.5f, l.H - 10f - 80f, 460f, 80f);
@@ -1479,13 +1481,21 @@ namespace HexFourX.Game
 
         static float Smooth01(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
 
-        static readonly string[] MainMenuItems = { "새 게임", "게임 방법", "설정", "제작진", "종료" };
+        static readonly string[] MainMenuItemsAll = { "새 게임", "게임 방법", "설정", "제작진", "종료" };
+        // 웹에서는 "종료"가 할 일이 없어서(탭을 닫으면 끝) 뺀다
+        static readonly string[] MainMenuItems = IsWeb ? new[] { "새 게임", "게임 방법", "설정", "제작진" } : MainMenuItemsAll;
 
         void DrawTitle(UiLayout l)
         {
             if (shadeLeft == null) shadeLeft = Ramp(true);
             if (shadeBottom == null) shadeBottom = Ramp(false);
             if (crestTex == null) crestTex = Crest();
+
+            if (waitClick)
+            {
+                DrawClickToStart(l);
+                return;
+            }
 
             float t = titleTime;
             bool modal = showHowTo || showSettings || showCredits;
@@ -1553,10 +1563,10 @@ namespace HexFourX.Game
 
             // ── 아래: 저작권 · 버전 ──
             GUI.color = new Color(1f, 1f, 1f, Smooth01((t - 2.2f) / 0.6f));
-            Ui.Label(new Rect(40f, l.H - 40f, 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">© 2026 HexFourX</color>", smallStyle);
+            Ui.Label(new Rect(40f, l.H - 40f, 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">© 2026 jeonsky</color>", smallStyle);
             GUIStyle rs = new GUIStyle(smallStyle);
             rs.alignment = TextAnchor.MiddleRight;
-            Ui.Label(new Rect(l.W - 440f, l.H - 40f, 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">v1.3</color>", rs);
+            Ui.Label(new Rect(l.W - 440f, l.H - (IsWeb ? 70f : 40f), 400f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">v1.3</color>", rs);
             if (!PostFx.UrpActive)
                 Ui.Label(new Rect(40f, l.H - 62f, 800f, 20f), "<color=#ff8a7a>[!] URP 꺼짐: 후처리 미적용 (Project Settings > Graphics 확인)</color>", smallStyle);
             GUI.color = prev;
@@ -1572,6 +1582,33 @@ namespace HexFourX.Game
         }
 
         int titleHover = -1;
+
+        /// <summary>웹 전용: 브라우저가 첫 클릭 전엔 소리를 막아서, 눌러서 시작하는 화면.</summary>
+        void DrawClickToStart(UiLayout l)
+        {
+            if (crestTex == null) crestTex = Crest();
+            Fill(new Rect(0f, 0f, l.W, l.H), new Color(0.02f, 0.03f, 0.06f, 0.62f));
+            float cy = l.H * 0.5f;
+            Ui.DrawTexture(new Rect(l.W * 0.5f - 40f, cy - 170f, 80f, 80f), crestTex);
+            ShadowLabel(new Rect(0f, cy - 88f, l.W, 100f), "HexFourX", UiTheme.Gold, 84);
+            Fill(new Rect(l.W * 0.5f - 130f, cy + 22f, 110f, 2f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.8f));
+            Fill(new Rect(l.W * 0.5f + 20f, cy + 22f, 110f, 2f), new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.8f));
+            Ui.DrawTexture(new Rect(l.W * 0.5f - 6f, cy + 17f, 12f, 12f), UiTheme.Circle);
+
+            float p = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 3f);
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, p);
+            ShadowLabel(new Rect(0f, cy + 56f, l.W, 40f), "화면을 클릭해서 시작", new Color(0.95f, 0.93f, 0.88f), 26);
+            GUI.color = prev;
+            Ui.Label(new Rect(40f, l.H - 40f, 600f, 20f), "<color=#" + Hex(UiTheme.Muted) + ">© 2026 jeonsky  ·  소리가 함께 나와요</color>", smallStyle);
+
+            Event e = Event.current;
+            if (e != null && (e.type == EventType.MouseDown || e.type == EventType.KeyDown))
+            {
+                StartFromClick();
+                e.Use();
+            }
+        }
 
         void OnMainMenu(int i)
         {
@@ -1694,7 +1731,7 @@ namespace HexFourX.Game
                 { "기획 · PM", "하늘" },
                 { "개발 지원", "Claude (Anthropic)" },
                 { "3D 아트", "KayKit · Kay Lousberg (CC0)" },
-                { "음악", "The Ancient Legend · Vitalezzz (CC0)" },
+                { "음악", "HexFourX Theme · 편곡·제작 하늘" },
                 { "폰트", "Jua, 나눔고딕 (SIL OFL)" },
                 { "엔진", "Unity 6 · URP" },
             };
